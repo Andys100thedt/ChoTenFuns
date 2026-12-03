@@ -202,7 +202,6 @@ object MachineProcessor {
                 state.recipeOutput = null
                 state.recipeByproduct = null
                 state.productionBuffer = 0.0
-                jobCompleted = true
                 // 完工即返回: 产出留在待输出队列, 由下一个 tick 走落槽流程。
                 // (同一 tick 直接落槽会改变既有语义: 进度条结束的那一 tick
                 //  产物已经进槽, 外部按"完工 -> 下 tick 入槽"观察会全部错位。)

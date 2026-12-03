@@ -251,9 +251,12 @@ object DebugCore {
     fun <T> asyncThen(task: () -> T, then: (T) -> Unit) {
         submitAsync {
             val result = runCatching(task)
-            org.bukkit.Bukkit.getScheduler().runTask(
-                Bukkit.getPluginManager().getPlugin("ChoTenFuns")!!, Runnable { then(result.getOrThrow()) }
-            )
+            // 走 taboolib submit 回主线程: 插件卸载期间 getPlugin(...)!! 会 NPE
+            taboolib.common.platform.function.submit {
+                result.onSuccess(then).onFailure {
+                    warning("[ChoTenFuns] Debug async task failed: ${it.message}")
+                }
+            }
         }
     }
 

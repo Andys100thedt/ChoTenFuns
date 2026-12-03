@@ -45,6 +45,22 @@ object MachineMenus {
     val openMenus = java.util.concurrent.ConcurrentHashMap<java.util.UUID, MachineInstance>()
 
     /**
+     * 玩家 -> 该机器菜单的视图 Inventory (与 [openMenus] 同步登记/摘除)。
+     *
+     * 刷新/回写前用它校验玩家当前顶层界面**确实是**这个菜单: 只按 openMenus
+     * 判定时, 若登记残留 (例如从机器 A 直接切到别的界面), 机器物品会被镜像
+     * 进玩家正开着的箱子等界面 -> 覆盖或刷物品。
+     */
+    private val openViews = java.util.concurrent.ConcurrentHashMap<java.util.UUID, org.bukkit.inventory.Inventory>()
+
+    /** 玩家当前顶层界面就是 [machine] 的菜单视图时返回该视图, 否则 null。 */
+    private fun liveView(player: org.bukkit.entity.Player, machine: MachineInstance): org.bukkit.inventory.Inventory? {
+        if (openMenus[player.uniqueId] !== machine) return null
+        val view = openViews[player.uniqueId] ?: return null
+        return view.takeIf { player.openInventory.topInventory === it }
+    }
+
+    /**
      * 菜单视图被点击改动的槽位: 机器 -> (槽位下标 -> 点击者)。
      *
      * 只记录"哪一格被谁改了", 绝不做整视图回写 —— 整视图覆盖会把机器在
@@ -109,6 +125,7 @@ object MachineMenus {
                 // 注册放这里: openMenu 构建视图成功才登记, 失败不残留
                 // 玩家 -> 机器映射 (否则刷新任务会往任意打开的界面里写图标)。
                 openMenus[player.uniqueId] = machine
+                openViews[player.uniqueId] = inv
                 // 镜像控制器库存 -> 菜单视图 (容器槽位; 玩家可从这里放取)
                 mirrorFromMachine(inv, machine, slots)
                 // 装饰: 菜单文件声明了边框模板就用它, 否则用内置装饰
@@ -220,8 +237,14 @@ object MachineMenus {
                 // 守卫是 `openMenus[playerId] !== machine` 就直接跳过, 若提前
                 // remove 会让本次收尾必然空转 —— 玩家关菜单前最后一次取出
                 // 不会回写控制器, 控制器凭空多一份 (刷物品)。
-                drainMachine(machine, event.player.uniqueId)
-                openMenus.remove(event.player.uniqueId)
+                // 显式传入正在关闭的视图: 从 A 直接打开 B 时, B 的 onBuild 先于
+                // A 的 onClose 执行, 此刻 openMenus 已指向 B, 按登记判定会跳过
+                // A 的收尾回写 (刷物品)。
+                drainMachine(machine, event.player.uniqueId, closingView = event.inventory)
+                // 条件摘除: 登记已被新菜单覆盖时不能把新菜单的登记删掉。
+                if (openMenus.remove(event.player.uniqueId, machine)) {
+                    openViews.remove(event.player.uniqueId, event.inventory)
+                }
                 // 本机没有其他观看者时, 清理快照/残留, 避免状态表泄漏。
                 if (openMenus.values.none { it === machine }) {
                     viewBaseline.remove(machine.key)
@@ -283,6 +306,7 @@ object MachineMenus {
         val affected = openMenus.entries.filter { it.value.key == key }
         for ((playerId, _) in affected) {
             openMenus.remove(playerId)
+            openViews.remove(playerId)
             runCatching { org.bukkit.Bukkit.getPlayer(playerId)?.closeInventory() }
         }
     }
@@ -298,7 +322,11 @@ object MachineMenus {
      *  - 同一格被多名玩家同时点击时, 只接受最后一次点击的归属者, 其余视图
      *    会在下一次刷新被控制器状态覆盖, 不会互相叠加。
      */
-    private fun drainMachine(machine: MachineInstance, onlyPlayer: java.util.UUID? = null) {
+    private fun drainMachine(
+        machine: MachineInstance,
+        onlyPlayer: java.util.UUID? = null,
+        closingView: org.bukkit.inventory.Inventory? = null,
+    ) {
         val all = pendingSlots[machine.key] ?: return
         if (all.isEmpty()) return
         // 取出要处理的目标 (可选: 只处理指定玩家的点击)
@@ -321,9 +349,10 @@ object MachineMenus {
             val slot = slots.slotAt(index) ?: continue
             if (!slot.mayInsert() && !slot.mayExtract()) continue
             val player = org.bukkit.Bukkit.getPlayer(playerId) ?: continue
-            // 玩家已关闭/切换视图时不要再回写 (可能是别的界面)
-            if (openMenus[playerId] !== machine) continue
-            val view = player.openInventory.topInventory ?: continue
+            // 玩家已关闭/切换视图时不要再回写 (可能是别的界面);
+            // onClose 收尾时用显式传入的关闭中视图。
+            val view = (if (playerId == onlyPlayer) closingView else null)
+                ?: liveView(player, machine) ?: continue
             if (index >= view.size || index >= real.size) continue
             val displayed = view.getItem(index)
             val current = real.getItem(index)
@@ -456,7 +485,8 @@ object MachineMenus {
                 // 2) 机器后台产出/消耗: 控制器库存 -> 菜单视图 + 图标刷新
                 for ((playerId, machine) in openMenus) {
                     val player = org.bukkit.Bukkit.getPlayer(playerId) ?: continue
-                    val openInv = player.openInventory.topInventory ?: continue
+                    // 只写入确实是本机菜单的视图, 残留登记不会误写到别的界面
+                    val openInv = liveView(player, machine) ?: continue
                     val def = machine.definition ?: continue
                     val slots = MachineDefinitionRegistry.slotMap(def)
                     mirrorFromMachine(openInv, machine, slots)

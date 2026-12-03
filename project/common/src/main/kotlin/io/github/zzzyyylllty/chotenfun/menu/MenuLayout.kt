@@ -175,8 +175,8 @@ data class MenuLayout(
     fun charToSlots(): Map<Char, List<Int>> {
         val out = LinkedHashMap<Char, MutableList<Int>>()
         rows.forEachIndexed { rowIdx, line ->
-            line.take(9).forEachIndexed { colIdx, ch ->
-                if (ch == ' ') return@forEachIndexed
+            line.take(9).forEachIndexed cols@{ colIdx, ch ->
+                if (ch == ' ') return@cols
                 val index = (rowOffset + rowIdx) * 9 + colIdx
                 val bucket = out[ch] ?: ArrayList<Int>().also { out[ch] = it }
                 bucket.add(index)

@@ -327,10 +327,13 @@ object MachineScheduler {
                 keyOf,
                 amountOf
             )
-            // 回填前再判一次 (匹配本身可能耗时), 世代不符直接丢弃
-            if (generation != epoch) return@submit
-            // 结果回填 (带签名; 主线程 step 时验证签名一致才使用)
-            machine.asyncRecipe = signature to matched
+            // 回到主线程回填: 世代判定与写入都在主线程完成, reload (同在主线程)
+            // 不可能插进"判定通过 -> 写入"之间, 旧定义的结果不会漏进新机器。
+            submit {
+                if (generation != epoch) return@submit
+                // 结果回填 (带签名; 主线程 step 时验证签名一致才使用)
+                machine.asyncRecipe = signature to matched
+            }
         }
     }
 

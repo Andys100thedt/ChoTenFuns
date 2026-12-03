@@ -1,10 +1,8 @@
 # ChoTenFuns 内容清单 (机器 / 物品统计)
 
-> 统计对象: 内置内容由插件在 ENABLE 与 `/ctf reload` 时通过内部 API 注册, 定义集中在
+> 统计对象: 内置内容由插件在 ENABLE 与 `/ctf reload` 时通过内部 API 或配置文件注册, 定义集中在
 > `project/common/src/main/kotlin/io/github/zzzyyylllty/chotenfun/content/ChoTenContent.kt`
 > (纯数据表 `categories` / `items` / `recipeTypes` / `recipes` / `machines` / `machineRecipes`)。
-> 随包发布的 `src/main/resources` 已不再包含任何 yml 定义, `dataFolder` 下的 yml 也不再被读取。
-> 因此下方数量即服务端启动后实际注册到的条目数。
 
 ## 总数速览
 

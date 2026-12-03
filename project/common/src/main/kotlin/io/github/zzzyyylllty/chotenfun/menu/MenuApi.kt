@@ -96,7 +96,7 @@ object MenuApi {
                 val glyph = when {
                     slot == null -> ' '
                     slot.role == MenuSlotRole.EMPTY -> '.'
-                    slot.char != null -> slot.char!!
+                    slot.char != null -> slot.char
                     else -> slot.role.name.first()
                 }
                 line.append('[').append(glyph).append("] ")
