@@ -182,6 +182,9 @@ interface CargoStorage {
      * 合并同类 (不同 meta 的原版堆会按 key 合并计数, 数量可能略高于实际可堆叠分发)。
      */
     fun snapshot(): Map<String, Int> = emptyMap()
+
+    /** 底层 Bukkit 库存 (同一容器判定用; 无则 null)。 */
+    fun backingInventory(): org.bukkit.inventory.Inventory? = null
 }
 
 /**

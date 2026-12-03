@@ -85,6 +85,24 @@ abstract class CargoInteractiveBehavior(
     // --- 配置器: 复制/粘贴 ---
 
     private fun handleConfigurator(player: Player, key: CargoNodeKey, sneaking: Boolean) {
+        // 无线配对: 潜行+右键接收器复制频道, 右键发射器粘贴频道
+        if (sneaking && this is WirelessReceiverBehavior) {
+            val channel = channelOf(key) ?: return
+            WirelessClipboards[player.uniqueId] = channel
+            player.sendMessage("§7[物流] 已复制接收器频道, 右键无线发射器完成配对")
+            return
+        }
+        if (!sneaking && this is WirelessTransmitterBehavior) {
+            val channel = WirelessClipboards[player.uniqueId]
+            if (channel == null) {
+                player.sendMessage("§7[物流] 先潜行+右键无线接收器复制频道")
+                return
+            }
+            setChannel(key, channel)
+            markChanged(key)
+            player.sendMessage("§7[物流] 无线发射器已配对")
+            return
+        }
         val node = CargoNetworkManager.get(key) ?: return
         if (sneaking) {
             // 复制: cargo-type 由方块行为类型区分, 这里存 per-key 参数
@@ -106,6 +124,9 @@ abstract class CargoInteractiveBehavior(
             // 注册表单改会造成注册表↔行为分歧; 变体粘贴需重建方块, 不支持)
             CargoNetworkManager.register(CargoNode(key, node.type, clip.linkDistance, node.variant, node.storage))
             CargoScheduler.markDirty()
+            // 写入 per-key 覆盖并请求保存, 区块重载后 onLoad 从 NBT 恢复
+            setLinkDistanceOverride(key, clip.linkDistance)
+            markChanged(key)
             player.sendMessage("§7[物流] 已粘贴配置 (距离 ${clip.linkDistance})")
         }
     }
@@ -152,6 +173,9 @@ data class ConfiguratorClipboard(
 
 /** 玩家剪贴板 (内存; 重登清空)。 */
 val ConfiguratorClipboards = ConcurrentHashMap<UUID, ConfiguratorClipboard>()
+
+/** 无线频道剪贴板 (配置器复制接收器频道; 内存)。 */
+val WirelessClipboards = ConcurrentHashMap<UUID, String>()
 
 /**
  * 交互行为实例注册表 (behavior 是 per-definition 单例; 记录"哪个位置用哪个实例"

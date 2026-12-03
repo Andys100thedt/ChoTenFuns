@@ -39,6 +39,12 @@ object CargoTerminalMenu {
     /** 打开中的终端: 玩家 -> (ACCESS 节点 key, 当前页)。 */
     private val open = java.util.concurrent.ConcurrentHashMap<java.util.UUID, Pair<CargoNodeKey, Int>>()
 
+    /**
+     * 每玩家界面会话号: 每次 render 自增。翻页/刷新时新界面的 onBuild 早于旧界面的
+     * onClose, 旧 onClose 只在会话号仍是自己时才摘除登记, 不会误删新界面的登记。
+     */
+    private val sessions = java.util.concurrent.ConcurrentHashMap<java.util.UUID, Int>()
+
     fun open(player: Player, key: CargoNodeKey) {
         open[player.uniqueId] = key to 0
         render(player, key, 0)
@@ -62,6 +68,7 @@ object CargoTerminalMenu {
         val maxPage = if (summary.isEmpty()) 0 else (summary.size - 1) / pageSize
         val safePage = page.coerceIn(0, maxPage)
         open[player.uniqueId] = key to safePage
+        val session = sessions.merge(player.uniqueId, 1) { a, b -> a + b }!!
 
         val state = MenuRenderer.PageState(safePage, maxPage)
         val rows = menu?.resolvedRows ?: 6
@@ -110,7 +117,7 @@ object CargoTerminalMenu {
                         MenuSlotRole.PREV_PAGE -> if (safePage > 0) safePage - 1 else return@onClick
                         else -> if (safePage < maxPage) safePage + 1 else return@onClick
                     }
-                    submitLater { render(player1, key, target) }
+                    submitLater(player1, key) { render(player1, key, target) }
                     return@onClick
                 }
                 if (slotRole == MenuSlotRole.CLOSE) {
@@ -198,18 +205,23 @@ object CargoTerminalMenu {
                     }
                     // 操作后刷新图标 (延迟一 tick, 避开取消回滚窗口)。
                     // 玩家若已关闭终端则不再重开, 否则关掉的界面会自己弹回来。
-                    submitLater { render(player1, key, safePage) }
+                    submitLater(player1, key) { render(player1, key, safePage) }
                 }
             }
             onClose {
-                open.remove(player.uniqueId)
+                if (sessions[player.uniqueId] == session) {
+                    open.remove(player.uniqueId)
+                    sessions.remove(player.uniqueId)
+                }
             }
         }
     }
 
     /** 下一 tick 执行 (若玩家仍开着终端)。 */
-    private fun submitLater(action: () -> Unit) {
+    private fun submitLater(player: Player, key: CargoNodeKey, action: () -> Unit) {
         taboolib.common.platform.function.submit {
+            // 玩家已关闭终端 (或换到别的终端) 时不再重开
+            if (open[player.uniqueId]?.first != key) return@submit
             runCatching { action() }
                 .onFailure {
                     taboolib.common.platform.function.warning("[ChoTenFuns] Terminal refresh failed: ${it.message}")

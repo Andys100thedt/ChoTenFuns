@@ -3,7 +3,8 @@
 # 根节点 = 一个节点 id; 字段参考 core.yml 文件头。
 # params 常用键: rate / template / energy-per-craft ...
 
-# 配方编码器: 从模板方块读取 3x3 合成表并缓存
+# 配方编码器: 蓝图编码入口 (配方由 /ctfcargo recipe 写入)
+# template: 预留参数 (模板方块 id), 当前行为尚未读取
 cargo_recipe_encoder:
   cargo-type: recipe_encoder
   params:
@@ -13,18 +14,18 @@ cargo_recipe_encoder:
 cargo_auto_crafter:
   cargo-type: auto_crafter
   params:
-    rate: 64
     energy-per-craft: 50
 
 # 自动合成机·储备版: 过量产物存入储备缓存
 cargo_auto_crafter_reserve:
   cargo-type: auto_crafter_reserve
   params:
-    rate: 64
     energy-per-craft: 50
 
-# 物流清除器: 沿朝向粉碎物品并回收资源
+# 物流清除器: 每 ChoTen tick 从整个物流网络销毁至多 rate 件 template 物品
+# template 为空 = 不工作 (防止误清全网络); 需要时填物品 key, 例如 minecraft:cobblestone
 cargo_destroyer:
   cargo-type: destroyer
   params:
     rate: 64
+    template: ""

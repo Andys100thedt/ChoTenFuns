@@ -30,29 +30,42 @@ fun warningL(node: String,vararg args: Any) {
 //    直接丢在队列里没打出来。
 // 消息字符串在调用线程就已求值完毕, 切线程不会改变内容。
 
+// 已在主线程时直接发送: DISABLE 阶段 Bukkit 拒绝调度新任务 (抛
+// IllegalPluginAccessException), 走 submit 会让关服日志全部被吞掉。
+// 只有异步线程才切回主线程。
+private fun emit(text: String) {
+    runCatching {
+        if (org.bukkit.Bukkit.isPrimaryThread()) {
+            ChoTenFun.consoleSender.sendStringAsComponent(text)
+        } else {
+            submit { ChoTenFun.consoleSender.sendStringAsComponent(text) }
+        }
+    }
+}
+
 fun fineS(message: String) {
     val text = "<#9a9aa2>$prefix [<#6fb3b0>FINE</#6fb3b0>]</gray> <reset>$message"
-    runCatching { submit { ChoTenFun.consoleSender.sendStringAsComponent(text) } }
+    emit(text)
 }
 
 fun debugS(message: String) {
     val text = "<#9a9aa2>$prefix [<#9a9aa2>DEBUG</#9a9aa2>]</gray> <#9a9aa2>$message"
-    runCatching { submit { ChoTenFun.consoleSender.sendStringAsComponent(text) } }
+    emit(text)
 }
 
 fun infoS(message: String) {
     val text = "<#9a9aa2>$prefix [<#6fb3b0>INFO</#6fb3b0>]</gray> <reset>$message"
-    runCatching { submit { ChoTenFun.consoleSender.sendStringAsComponent(text) } }
+    emit(text)
 }
 
 fun warningS(message: String) {
     val text = "<#9a9aa2>$prefix [<#d6c68a>WARN</#d6c68a>]</gray> <#d6c68a>$message"
-    runCatching { submit { ChoTenFun.consoleSender.sendStringAsComponent(text) } }
+    emit(text)
 }
 
 fun severeS(message: String) {
     val text = "<#9a9aa2>$prefix [<#c2a06a>ERROR</#c2a06a>]</gray> <#e4e4e8>$message"
-    runCatching { submit { ChoTenFun.consoleSender.sendStringAsComponent(text) } }
+    emit(text)
 }
 
 fun CommandSender.sendStringAsComponent(message: String) {

@@ -56,6 +56,5 @@ cargo_wireless_tx:
 # 无线传输器·接收端
 cargo_wireless_rx:
   cargo-type: wireless_rx
-  params:
-    rate: 64
-    energy-per-item: 1
+  # 接收端无参数: 速率/计费由发送端决定; 投递到接收器相邻的容器
+  # 配对: 配置器潜行+右键接收器复制频道, 再右键发送端粘贴

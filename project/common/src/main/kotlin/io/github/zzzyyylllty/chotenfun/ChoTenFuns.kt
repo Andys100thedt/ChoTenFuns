@@ -138,8 +138,12 @@ object ChoTenFun : Plugin() {
         }
     }
 
-    @Awake(LifeCycle.ENABLE)
-    fun initializePowerSystem() {        if (!config.getBoolean("power.enabled", true)) return
+    /**
+     * 启动电力服务。ENABLE 阶段由 [initializeContent] 调用 (不再单独 @Awake),
+     * 存量节点扫描统一在那里做一次; reload 重建服务时 [scanExisting] 为 true。
+     */
+    fun initializePowerSystem(scanExisting: Boolean = true) {
+        if (!config.getBoolean("power.enabled", true)) return
         val period = config.getLong("power.recompute-period", 20L).coerceAtLeast(1L)
         val hubCapacity = runCatching { config.getLong("power.hub-base-capacity", 0L) }.getOrDefault(0L).coerceAtLeast(0L)
         powerGridEnergy.setHubBaseCapacity(hubCapacity)
@@ -152,7 +156,7 @@ object ChoTenFun : Plugin() {
         powerTopology?.start()
         // World/chunk load (and CE's onLoad callbacks) ran before we enabled;
         // re-register nodes that already exist in loaded chunks.
-        PowerNodeBridge.registerExistingNodes()
+        if (scanExisting) PowerNodeBridge.registerExistingNodes()
     }
 
     /**
@@ -161,6 +165,13 @@ object ChoTenFun : Plugin() {
      */
     @Awake(LifeCycle.ENABLE)
     fun initializeContent() {
+        // 电力服务先起 (不扫描), 末尾的 registerExistingNodes 一次性扫 power/machine/cargo;
+        // 过去 initializePowerSystem 自己也 @Awake 扫一遍, 启动时全量扫描两次。
+        runCatching { initializePowerSystem(scanExisting = false) }
+            .onFailure { warning("[ChoTenFuns] Failed to initialize power system: ${it.message}") }
+        // lore 模板: 过去只在 reloadCustomConfig 里加载, 启动后必须先 /ctf reload 才生效
+        runCatching { LoreFormatManager.loadTemplates(taboolib.common.platform.function.getDataFolder()) }
+            .onFailure { warning("[ChoTenFuns] Failed to load lore templates: ${it.message}") }
         loadContent()
         // 机器调度器 + 菜单刷新 (只启动一次)
         if (!io.github.zzzyyylllty.chotenfun.machine.MachineScheduler.isRunning()) {
@@ -202,7 +213,7 @@ object ChoTenFun : Plugin() {
 
     @Awake(LifeCycle.DISABLE)
     fun shutdownPowerSystem() {
-        stopPowerService()
+        stopPowerService(clearEnergy = true)
         // 停机时同步把所有机器实例落盘状态交给 CE 保存流程 (区块保存会调用
         // saveCustomData); 这里只负责停掉调度器并清理运行时注册表。
         // 注意: 这些清理只在真正 DISABLE 时做 —— reload 走到这里会把机器
@@ -219,8 +230,9 @@ object ChoTenFun : Plugin() {
      * 仅停止电力服务本身 (不动机器调度器/注册表/菜单)。
      * reload 时切换 power.enabled 或 recompute-period 走这里。
      */
-    private fun stopPowerService() {
-        powerTopology?.stop()
+    private fun stopPowerService(clearEnergy: Boolean = false) {
+        // reload 重建服务时保留电网池存量 (powerGridEnergy 跨 reload 共享)
+        powerTopology?.stop(clearEnergy)
         powerTopology = null
         powerPeriod = 0L
     }
@@ -290,8 +302,8 @@ object ChoTenFun : Plugin() {
                 if (powerTopology != null) stopPowerService()
                 initializePowerSystem()
             } else {
-                // A changed default-power-distance alters node parameters on disk,
-                // not in the runtime registry; re-register what is loaded.
+                // 未显式配置 power_distance 的节点实时读默认值 (见
+                // PowerNodeBlockBehavior.powerDistance); 重新注册让新距离进入拓扑。
                 PowerNodeBridge.registerExistingNodes()
             }
             // 幂等兜底: 保证机器调度器/菜单刷新在跑 (外部或旧版本代码误停后可自愈)。
@@ -323,7 +335,9 @@ object ChoTenFun : Plugin() {
         // 每 MC tick 有 N 份心跳同时自增各世界 elapsed, 到期判定
         // (elapsed >= (ctick+1)*interval) 被 N 倍加速, 机器产出速率随之变成 N 倍,
         // 同时 tick 耗时线性增长。因此这里显式 stop -> start 配对。
-        scheduler.shutdown()
+        // 用 stop() 而非 shutdown(): shutdown 会 worlds.clear(), 已 off/paused 但
+        // 持有 job / pendingOutput 的机器从此再无入队机会 (见 MachineScheduler.stop 注释)。
+        scheduler.stop()
         io.github.zzzyyylllty.chotenfun.machine.MachineMenus.stopRefreshTask()
         io.github.zzzyyylllty.chotenfun.cargo.CargoScheduler.stop()
         runCatching {

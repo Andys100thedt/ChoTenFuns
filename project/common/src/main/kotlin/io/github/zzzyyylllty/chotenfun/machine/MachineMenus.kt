@@ -300,6 +300,10 @@ object MachineMenus {
      * onClose 里把过期视图回写进已注销的控制器库存, 把已掉落的物品复活。
      */
     fun forget(key: io.github.zzzyyylllty.chotenfun.power.PowerNodeKey) {
+        // 先把视图里已结算的点击回写控制器, 再清表/关界面: 否则 onClose 时
+        // pendingSlots 已空, 最近一次取出不回写 (控制器多一份 -> 刷物品),
+        // 放入则凭空消失。
+        flush(key)
         pendingSlots.remove(key)
         viewBaseline.remove(key)
         clickBefore.remove(key)
@@ -309,6 +313,15 @@ object MachineMenus {
             openViews.remove(playerId)
             runCatching { org.bukkit.Bukkit.getPlayer(playerId)?.closeInventory() }
         }
+    }
+
+    /**
+     * 只回写、不关界面: 区块保存 (`saveCustomData`) 用。
+     * 保存不需要关掉玩家的视图, 只要求控制器库存已包含所有已结算的点击。
+     */
+    fun flush(key: io.github.zzzyyylllty.chotenfun.power.PowerNodeKey) {
+        val machine = openMenus.values.firstOrNull { it.key == key } ?: return
+        drainMachine(machine)
     }
 
     /**
@@ -344,6 +357,7 @@ object MachineMenus {
         val def = machine.definition ?: return
         val slots = MachineDefinitionRegistry.slotMap(def)
         val real = controller.inventory()
+        var written = false
 
         for ((index, playerId) in targets) {
             val slot = slots.slotAt(index) ?: continue
@@ -378,8 +392,16 @@ object MachineMenus {
             }
             clickBefore[machine.key]?.remove(index)
             real.setItem(index, displayed?.clone())
+            written = true
             // 回写后刷新快照, 让下一次点击的判定基于新状态
             baseline(machine)[index] = real.getItem(index)?.clone()
+        }
+        if (written) {
+            // 库存不在 persistSignature 里, 暂停/休眠机器不会被调度器标脏:
+            // 这里主动请求保存, 否则重启后库存回滚 (取出的物品回到机器 -> 刷物品)。
+            runCatching { machine.persistHook?.invoke() }
+            // 放入原料要能唤醒已休眠的机器 (暂停状态不受影响)
+            MachineScheduler.wakeAndEnqueue(machine)
         }
     }
 

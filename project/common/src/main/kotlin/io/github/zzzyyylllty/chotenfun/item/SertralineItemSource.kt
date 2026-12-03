@@ -28,8 +28,14 @@ object SertralineItemSource {
 
     private const val PLUGIN_NAME = "Sertraline"
 
-    /** 小写 id -> Sertraline 中的原始 id (其 key 大小写敏感)。 */
-    private val registeredIds = LinkedHashMap<String, String>()
+    /**
+     * 小写 id -> Sertraline 中的原始 id (其 key 大小写敏感)。
+     *
+     * copy-on-write: 只整体替换引用, 不就地修改 —— 异步配方预热会在别的线程
+     * 读它, 就地 clear + putAll 会让读者看到空表甚至抛 ConcurrentModificationException。
+     */
+    @Volatile
+    private var registeredIds: Map<String, String> = emptyMap()
 
     @Volatile
     private var registered = false
@@ -45,7 +51,7 @@ object SertralineItemSource {
         this.enabled = enabled
         this.includePrivate = includePrivate
         if (!enabled) {
-            registeredIds.clear()
+            registeredIds = emptyMap()
             registered = false
         }
     }
@@ -73,7 +79,7 @@ object SertralineItemSource {
         if (!enabled) return -1
         if (Bukkit.getPluginManager().getPlugin(PLUGIN_NAME) == null) {
             // 没装 Sertraline: 不碰 Sertraline 的任何类, 只清空本清单
-            registeredIds.clear()
+            registeredIds = emptyMap()
             registered = false
             return -1
         }
@@ -99,8 +105,7 @@ object SertralineItemSource {
             next[id.lowercase()] = id
         }
         val previousCount = registeredIds.size
-        registeredIds.clear()
-        registeredIds.putAll(next)
+        registeredIds = next
         registered = true
         if (previousCount != next.size) {
             safeLog {
@@ -135,7 +140,7 @@ object SertralineItemSource {
     fun isRegistered(): Boolean = enabled && registered
 
     internal fun resetForTest() {
-        registeredIds.clear()
+        registeredIds = emptyMap()
         registered = false
         enabled = false
         includePrivate = false

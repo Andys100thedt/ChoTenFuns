@@ -73,6 +73,32 @@ class PowerGridEnergyTest {
     }
 
     @Test
+    fun `orphaned energy is frozen instead of moving to an unrelated grid`() {
+        val grid = PowerGridEnergyManager()
+        tick(grid, network("net", generation = 50L, capacity = 100L))
+        // 原网络整片卸载, 同时另一个无关网络 (节点不重叠) 在跑
+        val other = PowerNetworkSnapshot(
+            id = 2L, nodes = setOf(PowerNodeKey("w", 99, 0, 0)), hubCount = 1,
+            status = PowerNetworkStatus.ACTIVE, revision = 1L, identity = "other",
+            generationPerTick = 0L, capacitorCapacity = 100L,
+        )
+        tick(grid, other)
+        assertEquals(0L, grid.stored("other"), "孤儿能量不得流入无关电网")
+        // 原节点重新组网 -> 冻结能量归还
+        tick(grid, network("net", generation = 0L, capacity = 100L), other)
+        assertEquals(50L, grid.stored("net"))
+    }
+
+    @Test
+    fun `generation does not scale with recompute period`() {
+        val fast = PowerGridEnergyManager()
+        repeat(20) { fast.tick(listOf(network("net", generation = 10L, capacity = 1_000L)), elapsedTicks = 1L) }
+        val slow = PowerGridEnergyManager()
+        slow.tick(listOf(network("net", generation = 10L, capacity = 1_000L)), elapsedTicks = 20L)
+        assertEquals(slow.stored("net"), fast.stored("net"))
+    }
+
+    @Test
     fun `capacity shrink clamps stored`() {
         val grid = PowerGridEnergyManager()
         tick(grid, network("net", generation = 100L, capacity = 100L))

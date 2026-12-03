@@ -27,11 +27,20 @@ import java.util.concurrent.atomic.AtomicInteger
 class PowerNodeBlockBehavior private constructor(
     blockDefinition: BlockDefinition,
     val nodeType: PowerNodeType,
-    val powerDistance: Int,
+    /** 方块配置里显式写的 power_distance; null = 跟随 config.yml 默认值。 */
+    private val explicitPowerDistance: Int?,
     val facing: String?,
     val generationRate: Long,
     val energyCapacity: Long
 ) : BukkitBlockBehavior(blockDefinition), EntityBlock {
+
+    /**
+     * 生效的连接距离。未显式配置时每次读取当前默认值 —— behavior 实例在 CE
+     * 解析方块时就固化了, 若在那时把默认值抄进来, reload 改
+     * `power.default-power-distance` 对已有节点永远不生效。
+     */
+    val powerDistance: Int
+        get() = explicitPowerDistance ?: PowerBlockBehaviors.defaultPowerDistance
 
     companion object {
         const val TYPE = "chotenfun:power_node"
@@ -101,8 +110,11 @@ class PowerNodeBlockBehavior private constructor(
                 // - warn so configs don't silently no-op.
                 warning("[ChoTenFuns] node_type '$rawType' in block '${block.id().asString()}' has no topology semantics yet and is ignored")
             }
-            val default = PowerBlockBehaviors.defaultPowerDistance
-            val distance = section.getInt("power_distance", default).coerceAtLeast(0)
+            val distance = if (section.containsKey("power_distance")) {
+                section.getInt("power_distance", 0).coerceAtLeast(0)
+            } else {
+                null
+            }
             val facing = section.getString("facing")?.trim()?.takeIf { it.isNotEmpty() }
             // 发电机: 每 tick 注入电网池的能量; 电容: 贡献给电网池的储能上限。
             val generationRate = section.getLong("generation_rate", 0L).coerceAtLeast(0L)

@@ -57,11 +57,11 @@ class CargoFileParserTest {
         assertFalse(plain.variant.layered)
         assertFalse(plain.variant.limited)
         assertFalse(plain.variant.stacking)
-        assertFalse(plain.ticking()) // plain 仅交互, 不 tick
+        assertTrue(plain.ticking()) // 储存单元一律 tick: 靠 ticker 检测内容变化请求区块保存
 
         val limited = defs.getValue("cargo_unit_limited")
         assertTrue(limited.variant.limited)
-        assertFalse(limited.ticking()) // 限量仅交互, 不 tick
+        assertTrue(limited.ticking()) // 同上
 
         val layered = defs.getValue("cargo_unit_layered")
         assertTrue(layered.variant.layered)

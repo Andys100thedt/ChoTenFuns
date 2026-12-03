@@ -170,6 +170,10 @@ object MachineScheduler {
             val batch = takeBatch(ws)
             var processed = 0
             for (machine in batch) {
+                // 已注销 (方块被破坏/区块卸载) 的实例可能还留在队列里: 跳过,
+                // 否则它还会再跑一轮 step (从电网取电、改孤儿库存、对已销毁的
+                // 区块调 persistHook)。
+                if (MachineRegistry.get(machine.key) !== machine) continue
                 val result = process(machine, t)
                 processed++
                 handleResult(machine, result, t)

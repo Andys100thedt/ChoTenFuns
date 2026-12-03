@@ -26,33 +26,40 @@ class PowerTopologyService(
         }
     }
 
-    fun stop() {
+    /**
+     * 停止服务。[clearEnergy] 只在插件真正 DISABLE 时为 true: reload 改
+     * recompute-period / power.enabled 会重建服务, 但电网池是跨 reload 共享的,
+     * 那时清空会让所有电网存量归零。
+     */
+    fun stop(clearEnergy: Boolean = false) {
         running = false
         task?.cancel()
         task = null
         if (PowerNodeBridge.manager === manager) {
             PowerNodeBridge.manager = null
         }
-        gridEnergy?.clear()
+        if (clearEnergy) gridEnergy?.clear()
         manager.clear()
     }
 
     fun scheduleRecompute() {
         if (!running || !manager.hasDirtyNodes()) {
             // 没有拓扑变化也要推进能量池 (发电机持续发电)。
-            gridEnergy?.tick(manager.networks())
+            gridEnergy?.tick(manager.networks(), periodTicks)
         } else {
             // The flag stays held until the main thread has applied (or restored) the
             // result, so at most one calculation is ever in flight.
             if (!calculationRunning.compareAndSet(false, true)) {
-                gridEnergy?.tick(manager.networks())
+                gridEnergy?.tick(manager.networks(), periodTicks)
                 return
             }
             val snapshot = manager.snapshotIfDirty()
             if (snapshot == null) {
                 calculationRunning.set(false)
-                gridEnergy?.tick(manager.networks())
+                gridEnergy?.tick(manager.networks(), periodTicks)
             } else {
+                // 异步重算这一轮也要结算发电, 否则拓扑变动期间发电整期丢失
+                gridEnergy?.tick(manager.networks(), periodTicks)
                 submitAsync {
                     try {
                         val result = manager.calculate(snapshot)

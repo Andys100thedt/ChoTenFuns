@@ -106,8 +106,8 @@ class EnergyConservationRegressionTest {
     @Test
     fun `energy is conserved when two charged grids merge`() {
         val grid = PowerGridEnergyManager()
-        val a = snapshot("A", stored = 0L, capacity = 1_000L, gen = 1_000L)
-        val b = snapshot("B", stored = 0L, capacity = 1_000L, gen = 1_000L)
+        val a = snapshot("A", stored = 0L, capacity = 1_000L, gen = 1_000L, nodes = setOf(nodeA))
+        val b = snapshot("B", stored = 0L, capacity = 1_000L, gen = 1_000L, nodes = setOf(nodeB))
 
         // 各自充满
         repeat(5) { grid.tick(listOf(a, b)) }
@@ -116,7 +116,7 @@ class EnergyConservationRegressionTest {
         val before = grid.stored("A") + grid.stored("B")
 
         // 合并: identity 取字典序最小 -> "A", 池 B 会被 retainAll 删除
-        val merged = snapshot("A", stored = 0L, capacity = 2_000L, gen = 0L)
+        val merged = snapshot("A", stored = 0L, capacity = 2_000L, gen = 0L, nodes = setOf(nodeA, nodeB))
         grid.tick(listOf(merged))
 
         val after = grid.stored("A")
@@ -126,10 +126,19 @@ class EnergyConservationRegressionTest {
         )
     }
 
-    private fun snapshot(id: String, stored: Long, capacity: Long, gen: Long) =
+    private val nodeA = io.github.zzzyyylllty.chotenfun.power.PowerNodeKey("w", 0, 0, 0)
+    private val nodeB = io.github.zzzyyylllty.chotenfun.power.PowerNodeKey("w", 1, 0, 0)
+
+    private fun snapshot(
+        id: String,
+        stored: Long,
+        capacity: Long,
+        gen: Long,
+        nodes: Set<io.github.zzzyyylllty.chotenfun.power.PowerNodeKey> = emptySet(),
+    ) =
         PowerNetworkSnapshot(
             id = 1L,
-            nodes = emptySet(),
+            nodes = nodes,
             hubCount = 1,
             status = PowerNetworkStatus.ACTIVE,
             revision = 1L,

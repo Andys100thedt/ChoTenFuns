@@ -134,6 +134,11 @@ object MachineProcessor {
         var jobCompleted = false
         var jobStarted = false
         if (type.isGenerator) {
+            // 每 tick 先尝试落槽燃尽产物 (不改状态、不拦截燃烧): 燃料持续供应时
+            // driveGenerator 每 tick 都接管, 只在"无燃料"分支落槽会让产物永远滞留。
+            if (state.pendingOutput != null || state.pendingByproduct != null) {
+                deliverQuietly(machine, slots)
+            }
             val burnResult = driveGenerator(machine, def, tick, previous, context)
             if (burnResult != null) {
                 // 燃烧推进 / 缺燃料 / 无燃料配置都直接给出本 tick 的结论
@@ -364,6 +369,11 @@ object MachineProcessor {
             val key = machine.access.itemKey(slot.index) ?: continue
             if (machine.access.itemAmount(slot.index) <= 0) continue
             val fuel = def.fuelFor(key) ?: continue
+            // 滞留产物与本燃料的燃尽产物种类不同则先不点火 (等落槽):
+            // 待输出队列只能存一种物品, 合并不了的新产物会被丢弃。
+            if (!pendingCompatible(state.pendingOutput, fuel.output) ||
+                !pendingCompatible(state.pendingByproduct, fuel.byproduct)
+            ) continue
             val perTick = fuel.generationOr(def.generationPerTickOrDefault())
             // 电网满/未接网时不要点火: 燃料一旦 consume 就没了, 而 deposit 会截断
             // 到 0 可用空间 -> 电能凭空消失、玩家白烧燃料。先探一次可容纳量,
@@ -400,7 +410,31 @@ object MachineProcessor {
         return StepResult(previous, idle.current, context.gridDrawn, idle.gridGained)
     }
 
-    /** 待输出队列合并 (同 key 叠加, 避免燃尽产出被覆盖丢失)。 */
+    /** 待输出 [current] 能否与产出 [key] 合并 (无滞留 / 无产出 / 同种物品)。 */
+    private fun pendingCompatible(current: PendingItem?, key: String?): Boolean =
+        current == null || key == null ||
+            MachineSlot.normalizeKey(current.key) == MachineSlot.normalizeKey(key)
+
+    /** 只落槽、不改机器状态 (发电机燃烧期间用)。 */
+    private fun deliverQuietly(machine: MachineInstance, slots: SlotMap) {
+        val state = machine.state
+        if (state.pendingOutput != null) {
+            deliver(machine, slots.byRole(SlotRole.OUTPUT), { state.pendingOutput }, { state.pendingOutput = it })
+        }
+        if (state.pendingByproduct != null) {
+            deliver(
+                machine, slots.byRole(SlotRole.BYPRODUCT) + slots.byRole(SlotRole.OUTPUT),
+                { state.pendingByproduct }, { state.pendingByproduct = it },
+            )
+        }
+    }
+
+    /**
+     * 待输出队列合并 (同 key 叠加, 避免燃尽产出被覆盖丢失)。
+     *
+     * 不同 key 的情况由调用方提前拦截 (发电机见 [pendingCompatible] 点火判定;
+     * 加工机有滞留产物时不会开新任务), 这里的告警分支只作兜底。
+     */
     private fun mergePending(current: PendingItem?, item: PendingItem): PendingItem {
         val existing = current ?: return item
         return if (MachineSlot.normalizeKey(existing.key) == MachineSlot.normalizeKey(item.key)) {

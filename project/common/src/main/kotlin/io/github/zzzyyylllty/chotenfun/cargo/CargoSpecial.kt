@@ -19,7 +19,7 @@ class WirelessTransmitterBehavior(
     nodeType: CargoNodeType,
     linkDistance: Int,
     section: ConfigSection?,
-) : CargoBlockBehavior(block, nodeType, linkDistance) {
+) : CargoInteractiveBehavior(block, nodeType, linkDistance) {
 
     private val rate = section?.getInt("rate", 64)?.coerceAtLeast(1) ?: 64
     private val energyPerItem = section?.getLong("energy-per-item", 2L) ?: 2L
@@ -36,7 +36,8 @@ class WirelessTransmitterBehavior(
         val channel = channels[key] ?: return
         val receiver = WirelessChannels.receiver(channel) ?: return
         val source = VanillaContainerStorage.at(CargoRouting.offset(key, CargoRouting.dirOf(facing), -1)) ?: return
-        val dest = VanillaContainerStorage.at(receiver) ?: return
+        // 投递到接收器**相邻**的原版容器 (接收器自身是 CE 方块, 不是 InventoryHolder)
+        val dest = WirelessChannels.receiverContainer(receiver) ?: return
         val templates = templates[key].orEmpty()
         if (templates.isEmpty()) {
             CargoTransfer.move(source, dest, null, rate, energyPerItem, key)
@@ -55,6 +56,11 @@ class WirelessTransmitterBehavior(
     fun templatesOf(key: CargoNodeKey): List<String> = templates[key].orEmpty()
 
     fun channelOf(key: CargoNodeKey): String? = channels[key]
+
+    /** 配置器粘贴: 把发射器频道对齐到接收器频道 (配对)。 */
+    fun setChannel(key: CargoNodeKey, channel: String) {
+        channels[key] = channel
+    }
 
     override fun onNodeLoaded(key: CargoNodeKey) {
         // 频道只用于寻址接收器; 发射器本地保存 channel 即可 (无需全局登记)。
@@ -101,7 +107,7 @@ class WirelessReceiverBehavior(
     nodeType: CargoNodeType,
     linkDistance: Int,
     section: ConfigSection?,
-) : CargoBlockBehavior(block, nodeType, linkDistance) {
+) : CargoInteractiveBehavior(block, nodeType, linkDistance) {
 
     private val channels = ConcurrentHashMap<CargoNodeKey, String>()
 
@@ -145,6 +151,15 @@ object WirelessChannels {
     }
 
     fun receiver(channel: String): CargoNodeKey? = receivers[channel]
+
+    /** 接收器六向相邻的第一个原版容器 (投递目标)。 */
+    fun receiverContainer(receiver: CargoNodeKey): VanillaContainerStorage? {
+        for (dir in CargoInjectorBehavior.FACES) {
+            VanillaContainerStorage.at(CargoNodeKey(receiver.worldId, receiver.x + dir[0], receiver.y + dir[1], receiver.z + dir[2]))
+                ?.let { return it }
+        }
+        return null
+    }
 
     val receiverCount: Int get() = receivers.size
 }
@@ -231,7 +246,7 @@ class AutoCrafterBehavior(
                 }
             }
             if (remaining > 0) {
-                refundAll(gathered, endpoints)
+                refundAll(key, gathered, endpoints)
                 return
             }
         }
@@ -239,7 +254,7 @@ class AutoCrafterBehavior(
         if (energyPerCraft > 0) {
             val identity = cargoPowerIdentity(key)
             if (identity == null || io.github.zzzyyylllty.chotenfun.ChoTenFun.powerGridEnergy.stored(identity) < energyPerCraft) {
-                refundAll(gathered, endpoints)
+                refundAll(key, gathered, endpoints)
                 return
             }
             CargoTransfer.drawEnergy(key, energyPerCraft)
@@ -256,7 +271,7 @@ class AutoCrafterBehavior(
             // 材料一个不少: 可无限刷物品 (输出槽半满即可触发)。
             val produced = recipe.outputAmount - outRemaining
             if (produced > 0) withdraw(endpoints, recipe.output, produced)
-            refundAll(gathered, endpoints)
+            refundAll(key, gathered, endpoints)
             return
         }
         // 副产物尽力而为 (放不下不回滚主产物)
@@ -271,21 +286,28 @@ class AutoCrafterBehavior(
 
     /** 全量退还: 先还原来源端点, 拒收部分散到其余端点 (分层单元防丢)。 */
     private fun refundAll(
+        key: CargoNodeKey,
         gathered: List<Pair<CargoStorage, Pair<String, Int>>>,
         endpoints: List<CargoStorage>,
     ) {
         for ((source, got) in gathered) {
             var remaining = got.second
-            remaining -= source.insert(got.first, remaining)
+            // refundInsert: 分层单元的材料取自输出区, 普通 insert 只写输入区会放不下
+            remaining -= source.refundInsert(got.first, remaining)
             if (remaining <= 0) continue
             for (fallback in endpoints) {
                 if (remaining <= 0) break
                 if (fallback === source) continue
                 remaining -= fallback.insert(got.first, remaining)
             }
-            // 仍放不下: 警告留档 (满网络极端路径; 不静默销毁)
+            // 仍放不下: 掉落在合成机位置 (满网络极端路径; 绝不销毁)
             if (remaining > 0) {
-                taboolib.common.platform.function.warning("[ChoTenFuns] Auto-crafter refund dropped $remaining x ${got.first} (network full)")
+                val world = runCatching { org.bukkit.Bukkit.getWorld(UUID.fromString(key.worldId)) }.getOrNull()
+                val stack = CargoTransfer.buildItem(got.first, remaining)
+                if (world != null && stack != null) {
+                    world.dropItemNaturally(org.bukkit.Location(world, key.x + 0.5, key.y + 1.0, key.z + 0.5), stack)
+                }
+                taboolib.common.platform.function.warning("[ChoTenFuns] Auto-crafter refund: network full, dropped $remaining x ${got.first} at crafter")
             }
         }
     }

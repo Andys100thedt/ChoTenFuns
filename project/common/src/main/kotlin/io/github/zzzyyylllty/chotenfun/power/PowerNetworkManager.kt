@@ -70,15 +70,22 @@ class PowerNetworkManager(
         PowerTopologySnapshot(revision, nodes.values.toList())
     }
 
+    /**
+     * 应用一轮拓扑结果, 返回结果是否仍是最新 (revision 未变)。
+     *
+     * 过时的结果也照样应用 (调用方随后标脏重算): 整体丢弃的话, 节点持续增删
+     * (跑图导致区块反复加载/卸载) 时每轮都会过时, 网络会永远停在旧快照上。
+     * 过时结果里已注销的节点在下一轮重算前也不会被 networkByNode 命中。
+     */
     fun apply(result: PowerTopologyResult): Boolean = lock.write {
-        if (result.revision != revision) return@write false
+        val fresh = result.revision == revision
         networks.clear()
         networkByNode.clear()
         for (network in result.networks) {
             networks[network.id] = network
-            network.nodes.forEach { networkByNode[it] = network }
+            network.nodes.forEach { if (fresh || it in nodes) networkByNode[it] = network }
         }
-        true
+        fresh
     }
 
     fun node(key: PowerNodeKey): PowerNode? = lock.read { nodes[key] }

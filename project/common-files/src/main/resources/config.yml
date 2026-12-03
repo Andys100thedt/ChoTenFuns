@@ -1,5 +1,16 @@
 debug: false
 
+# 界面语言 (TabooLib lang 文件名, 不含扩展名)。
+lang: en_US
+
+# 音效 (sounds.<名称>: "<音效> [音量] [音调]"); 未配置的名称不播放。
+sounds: {}
+
+performance:
+  adventure:
+    # true = 多行文本拼成一个 <br> 分隔的组件再反序列化 (更快, 但部分客户端换行渲染不同)
+    use-split-replace-list-serialize: false
+
 # 开发模式。
 #   true  在控制台输出更详细的诊断信息, 并让 /ctfdebug 相关命令显示额外细节。
 #         也会打印被吞掉的异常堆栈 (默认只记一行摘要)。

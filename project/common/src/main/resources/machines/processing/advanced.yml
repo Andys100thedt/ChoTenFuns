@@ -157,17 +157,22 @@ electric_assembler:
     title: "<#6d6d76>装配台 <#6fb3b0>%machine%"
     layout:
       - "#########"
-      - "#IACXOBOW"
+      - "#IJCXOGOW"
       - "####S#NKR"
+    # J/G 不在默认字符表里, 必须声明为输入槽 (否则被当装饰, 配方凑不齐两种原料);
+    # 不用 A/B: A 是自动输出按钮的默认字符。
+    char-roles:
+      J: input
+      G: input
     char-filters:
-      A:
+      J:
         - chotenfuns:iron_plate
         - chotenfuns:gold_plate
         - chotenfuns:copper_plate
         - chotenfuns:iron_gear
         - chotenfuns:circuit_basic
         - chotenfuns:ruby
-      B:
+      G:
         - chotenfuns:iron_dust
         - chotenfuns:gold_dust
         - chotenfuns:copper_dust

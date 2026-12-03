@@ -83,6 +83,20 @@ abstract class CargoBlockBehavior protected constructor(
     /** 子类在节点注销后清理 per-key 状态 (库存/频道/目标等)。 */
     protected open fun onNodeUnloaded(key: CargoNodeKey) {}
 
+    /**
+     * 方块被**移除** (破坏/爆炸/活塞等) 时调用, 早于 onUnload。
+     *
+     * CE 时序: preRemove -> controller.onRemove -> removeBlockEntity -> onUnload;
+     * 区块卸载只走 onUnload。子类在此掉落库存内容 (区块卸载时不能掉)。
+     */
+    protected open fun onNodeRemoved(key: CargoNodeKey) {}
+
+    /**
+     * 本 tick 后是否需要请求区块保存。默认 true; 储存单元按内容签名判定,
+     * 避免每台单元每个节拍都把区块标脏。
+     */
+    internal open fun needsSave(key: CargoNodeKey): Boolean = true
+
     /** 子类创建库存钩子 (unit/injector 返回实现, 纯拓扑节点返回 null)。 */
     protected open fun createStorage(key: CargoNodeKey): CargoStorage? = null
 
@@ -97,7 +111,29 @@ abstract class CargoBlockBehavior protected constructor(
 
     internal fun notifyNodeSaving(key: CargoNodeKey) = onNodeSaving(key)
 
+    internal fun notifyNodeRemoved(key: CargoNodeKey) = onNodeRemoved(key)
+
+    /** 每位置配置器粘贴的连接距离 (覆盖行为默认值; NBT 持久化)。 */
+    private val linkOverrides = java.util.concurrent.ConcurrentHashMap<CargoNodeKey, Int>()
+
+    internal fun setLinkDistanceOverride(key: CargoNodeKey, distance: Int) {
+        linkOverrides[key] = distance
+    }
+
+    /** 每位置控制器 (请求区块保存用)。 */
+    private val controllers = java.util.concurrent.ConcurrentHashMap<CargoNodeKey, CargoBlockEntityController>()
+
+    internal fun bindController(key: CargoNodeKey, controller: CargoBlockEntityController?) {
+        if (controller == null) controllers.remove(key) else controllers[key] = controller
+    }
+
+    /** 状态被交互改动 (非 tick 路径) 时请求区块保存, 否则不 tick 的节点改动会丢。 */
+    internal fun markChanged(key: CargoNodeKey) {
+        controllers[key]?.markDirty()
+    }
+
     internal fun notifyNodeUnloaded(key: CargoNodeKey) {
+        linkOverrides.remove(key)
         onNodeUnloaded(key)
         CargoBlockBehaviorRegistry.unregister(key)
     }
@@ -121,11 +157,21 @@ abstract class CargoBlockBehavior protected constructor(
         if (key == null) return
         // 调试标记随存档保存 (跨重启的周期性问题排查)
         saveDebugFlag(root, key)
+        linkOverrides[key]?.let { root.putInt("link-distance", it) }
         saveExtra(root, key)
     }
 
     internal fun dispatchLoad(root: CompoundTag, key: CargoNodeKey) {
         loadDebugFlag(root, key)
+        // 配置器粘贴过的连接距离: 按存档值重新注册节点
+        val distance = runCatching { root.getInt("link-distance", -1) }.getOrDefault(-1)
+        if (distance >= 0) {
+            val node = CargoNetworkManager.get(key)
+            if (node != null) {
+                linkOverrides[key] = distance
+                CargoNetworkManager.register(CargoNode(key, node.type, distance, node.variant, node.storage))
+            }
+        }
         loadExtra(root, key)
     }
 
@@ -187,10 +233,16 @@ class CargoBlockEntityController(
             PowerNodeBridge.registerMachineNode(PowerNodeKey(k.worldId, k.x, k.y, k.z))
         }
         // NBT 恢复 (storage 已建; behavior 在此按 key 建档)
+        behavior.bindController(k, this)
         pendingNbt?.let { behavior.dispatchLoad(it, k) }
         pendingNbt = null
         behavior.notifyNodeLoaded(k)
         CargoScheduler.markDirty()
+    }
+
+    override fun onRemove() {
+        val k = key ?: return
+        behavior.notifyNodeRemoved(k)
     }
 
     override fun onUnload() {
@@ -199,6 +251,7 @@ class CargoBlockEntityController(
         CargoNetworkManager.unregister(k)
         CargoScheduler.markDirty()
         behavior.notifyNodeUnloaded(k)
+        behavior.bindController(k, null)
         if (behavior.nodeType == CargoNodeType.HUB) {
             PowerNodeBridge.unregisterMachineNode(PowerNodeKey(k.worldId, k.x, k.y, k.z))
         }
@@ -223,8 +276,8 @@ class CargoBlockEntityController(
         behavior.dispatchTick(k)
         // 本 tick 可能改动了库存/内部状态 (单元里的物品、传输器缓存等), 但都不动
         // 方块状态 -> CE 不会把区块标脏 -> 卸载时不调 saveCustomData, 物品在
-        // 重启/走远后凭空消失。这里按 tick 结束统一请求一次保存。
-        markDirty()
+        // 重启/走远后凭空消失。这里按 tick 结束请求一次保存 (内容未变则跳过)。
+        if (behavior.needsSave(k)) markDirty()
     }
 
     /**
@@ -304,7 +357,9 @@ class CargoFactory(private val forcedCategory: CargoCategory?) : BlockBehaviorFa
         val variantRaw = section.getString("variant", "")?.takeIf { it.isNotBlank() }
         val variant = CargoUnitVariant.parse(variantRaw)
         val category = forcedCategory ?: CargoCategory.parse(section.getString("category")) ?: CargoCategory.of(cargoType)
-        val ticking = category.ticking && (category != CargoCategory.STORAGE || variant.layered || variant.stacking)
+        // 储存单元一律挂 ticker: 普通/限量单元虽无节拍逻辑, 但要靠 ticker 检测
+        // 内容变化并请求区块保存 (CE 不会因自定义 NBT 变化标脏区块)。
+        val ticking = category.ticking || category == CargoCategory.STORAGE
         val behavior = CargoBehaviors.create(cargoType, block, nodeType, linkDistance, variant, section)
         if (behavior == null) {
             warning("[ChoTenFuns] Unknown cargo-type '$cargoType' in block '${block.id().asString()}' - cargo block will not work")

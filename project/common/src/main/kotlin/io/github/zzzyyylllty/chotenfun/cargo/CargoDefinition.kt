@@ -34,7 +34,8 @@ data class CargoDefinition(
     val params: Map<String, Any> = emptyMap(),
 ) {
     /** 该类别是否需要 CE ticker (纯拓扑节点不 tick, 节约性能)。 */
-    fun ticking(): Boolean = category.ticking && (category != CargoCategory.STORAGE || variant.layered || variant.stacking)
+    // 储存单元一律 tick: 靠 ticker 检测内容变化并请求区块保存 (见 CargoBlockEntityController.onTick)
+    fun ticking(): Boolean = category.ticking || category == CargoCategory.STORAGE
 }
 
 /**
@@ -92,17 +93,16 @@ object CargoDefinitionRegistry {
 
     private val definitions = LinkedHashMap<String, CargoDefinition>()
 
-    @Synchronized
+    // 读写统一锁 definitions: 原先写方法 @Synchronized 锁的是 object 本身,
+    // 与读方法的 synchronized(definitions) 互不互斥。
     fun register(definition: CargoDefinition) {
-        definitions[definition.id] = definition
+        synchronized(definitions) { definitions[definition.id] = definition }
     }
 
     /** 注销定义 (文件 reload 时删除已消失的 id)。返回是否真的移除。 */
-    @Synchronized
-    fun unregister(id: String): Boolean = definitions.remove(id) != null
+    fun unregister(id: String): Boolean = synchronized(definitions) { definitions.remove(id) != null }
 
-    @Synchronized
-    fun clear() = definitions.clear()
+    fun clear() = synchronized(definitions) { definitions.clear() }
 
     fun get(id: String): CargoDefinition? = synchronized(definitions) { definitions[id] }
 

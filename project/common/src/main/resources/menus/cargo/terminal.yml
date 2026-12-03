@@ -85,7 +85,8 @@ chars:
   N: cargo-info
   S: next-page
 
+# 关闭按钮放在右下角 (49 号槽是布局里的信息按钮 N, 显式槽位会覆盖它)
 slots:
-  49:
+  53:
     role: close
     item: close

@@ -62,6 +62,35 @@ object CargoRouting {
 }
 
 /**
+ * 原版容器的槽位语义 (模拟漏斗规则的最小子集)。
+ *
+ * 直接遍历 `0 until inv.size` 会把物品塞进熔炉燃料/产物槽、酿造台燃料槽等,
+ * 熔炉产物槽被占后整台卡死; 抽取也会抽走熔炉的待烧原料/燃料。
+ */
+internal object ContainerSlots {
+    /** 允许写入的槽位。 */
+    fun insertSlots(inv: org.bukkit.inventory.Inventory, key: String): IntRange? = when (inv) {
+        // 熔炉/烟熏炉/高炉: 只写原料槽 (0)
+        is org.bukkit.inventory.FurnaceInventory -> 0..0
+        // 酿造台: 药水槽 0..2 + 材料槽 3, 不写燃料槽 4
+        is org.bukkit.inventory.BrewerInventory -> 0..3
+        else -> {
+            // 潜影盒不能装潜影盒 (原版规则)
+            if (inv.holder is org.bukkit.block.ShulkerBox && key.contains("shulker_box")) null else 0 until inv.size
+        }
+    }
+
+    /** 允许抽取的槽位。 */
+    fun extractSlots(inv: org.bukkit.inventory.Inventory): IntRange = when (inv) {
+        // 熔炉: 只取产物槽 (2)
+        is org.bukkit.inventory.FurnaceInventory -> 2..2
+        // 酿造台: 只取药水槽
+        is org.bukkit.inventory.BrewerInventory -> 0..2
+        else -> 0 until inv.size
+    }
+}
+
+/**
  * 原版容器临时端点 (传输器直连不经过物流网络时使用)。
  * 无状态; 每次存取按位置解析容器, 区块卸载自动离线。
  */
@@ -85,12 +114,15 @@ class VanillaContainerStorage(private val key: CargoNodeKey) : CargoStorage {
 
     override fun isOnline(): Boolean = attached() != null
 
+    override fun backingInventory(): org.bukkit.inventory.Inventory? = attached()
+
     override fun insert(key: String, amount: Int): Int {
         val inv = attached() ?: return 0
+        val slots = ContainerSlots.insertSlots(inv, key) ?: return 0
         val sample = CargoTransfer.buildItem(key, 1) ?: return 0
         val maxStack = sample.maxStackSize
         var remaining = amount
-        for (i in 0 until inv.size) {
+        for (i in slots) {
             if (remaining <= 0) break
             val cur = inv.getItem(i) ?: continue
             if (cur.type.isAir) continue
@@ -103,7 +135,7 @@ class VanillaContainerStorage(private val key: CargoNodeKey) : CargoStorage {
             cur.amount += put
             remaining -= put
         }
-        for (i in 0 until inv.size) {
+        for (i in slots) {
             if (remaining <= 0) break
             val cur = inv.getItem(i)
             if (cur != null && !cur.type.isAir) continue
@@ -116,7 +148,7 @@ class VanillaContainerStorage(private val key: CargoNodeKey) : CargoStorage {
 
     override fun extract(filter: String?, amount: Int): Pair<String, Int>? {
         val inv = attached() ?: return null
-        for (i in 0 until inv.size) {
+        for (i in ContainerSlots.extractSlots(inv)) {
             val cur = inv.getItem(i) ?: continue
             if (cur.type.isAir) continue
             val key = CargoTransfer.itemKeyOf(cur) ?: continue
@@ -134,7 +166,7 @@ class VanillaContainerStorage(private val key: CargoNodeKey) : CargoStorage {
 
     override fun transportable(key: String): Boolean {
         val inv = attached() ?: return false
-        for (i in 0 until inv.size) {
+        for (i in ContainerSlots.extractSlots(inv)) {
             val cur = inv.getItem(i) ?: continue
             if (cur.type.isAir) continue
             if (CargoTransfer.itemKeyOf(cur) == key && CargoTransfer.isPlainStack(cur)) return true
@@ -156,9 +188,11 @@ class VanillaContainerStorage(private val key: CargoNodeKey) : CargoStorage {
     override fun snapshot(): Map<String, Int> {
         val inv = attached() ?: return emptyMap()
         val totals = HashMap<String, Int>()
-        for (i in 0 until inv.size) {
+        // 与 extract 同口径 (可取槽位 + 普通物品)
+        for (i in ContainerSlots.extractSlots(inv)) {
             val cur = inv.getItem(i) ?: continue
             if (cur.type.isAir) continue
+            if (!CargoTransfer.isPlainStack(cur)) continue
             val key = CargoTransfer.itemKeyOf(cur) ?: continue
             totals[key] = (totals[key] ?: 0) + cur.amount
         }
@@ -258,7 +292,10 @@ class MeshTransportBehavior(
         for ((face, role) in roles) {
             if (role != "input") continue
             val neighbor = VanillaContainerStorage.at(CargoRouting.offset(key, CargoRouting.dirOf(face), 1)) ?: continue
+            val neighborInv = neighbor.backingInventory()
             for (target in storages) {
+                // 注入器也包着这个容器时会"取出再塞回原处", 白白扣电
+                if (neighborInv != null && target.backingInventory() === neighborInv) continue
                 if (CargoTransfer.move(neighbor, target, null, rate, energyPerItem, key) > 0) {
                     worked = true
                     break
@@ -270,7 +307,9 @@ class MeshTransportBehavior(
         for ((face, role) in roles) {
             if (role != "output") continue
             val neighbor = VanillaContainerStorage.at(CargoRouting.offset(key, CargoRouting.dirOf(face), 1)) ?: continue
+            val neighborInv = neighbor.backingInventory()
             for (from in storages) {
+                if (neighborInv != null && from.backingInventory() === neighborInv) continue
                 if (CargoTransfer.move(from, neighbor, null, rate, energyPerItem, key) > 0) {
                     worked = true
                     break
@@ -366,21 +405,21 @@ class ChainTransportBehavior(
         }
         if (chain.size < 2) return
         var budget = rate
-        // 入料: 传输器**背面**的容器若有货, 先把它推进链头。
-        // 早前只做链内 shift, 背面容器从不被抽取 —— 玩家按常规习惯
-        // "背面上料 / 正面排出"摆放时, 传输器表现为完全不通。
-        if (budget > 0) {
-            val behind = VanillaContainerStorage.at(CargoRouting.offset(key, dir, -1))
-            if (behind != null) {
-                val moved = CargoTransfer.move(behind, chain[0], null, budget, energyPerItem, key)
-                budget -= moved
-            }
-        }
         // 尾 -> 头: 每段把物品推向下一段
         for (i in chain.size - 2 downTo 0) {
             if (budget <= 0) break
             val moved = CargoTransfer.move(chain[i], chain[i + 1], null, budget, energyPerItem, key)
             budget -= moved
+        }
+        // 入料: 传输器**背面**的容器若有货, 推进链头。
+        // 早前只做链内 shift, 背面容器从不被抽取 —— 玩家按常规习惯
+        // "背面上料 / 正面排出"摆放时, 传输器表现为完全不通。
+        // 放在链内推进之后: 否则刚上料的物品同一 tick 又被 chain[0] -> chain[1] 推走。
+        if (budget > 0) {
+            val behind = VanillaContainerStorage.at(CargoRouting.offset(key, dir, -1))
+            if (behind != null) {
+                CargoTransfer.move(behind, chain[0], null, budget, energyPerItem, key)
+            }
         }
     }
 

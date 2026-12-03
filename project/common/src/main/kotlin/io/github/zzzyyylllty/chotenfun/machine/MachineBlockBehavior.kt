@@ -63,6 +63,26 @@ class MachineBlockBehavior private constructor(
     companion object {
         const val TYPE = "chotenfun:machine"
         val FACTORY: BlockBehaviorFactory<BlockBehavior> = Factory()
+
+        /**
+         * 掉落机器全部内容: 先回写菜单点击并关界面, 再掉槽内物品与滞留产物。
+         * 掉落后清空 pending, 重复调用不会二次掉落。
+         */
+        fun dropContents(machine: MachineInstance, world: World, pos: BlockPos) {
+            // 关闭该机器的所有视图 (forget 内部先回写已结算的点击): 否则玩家稍后
+            // 关闭菜单时会把视图内容回写进已注销的库存, 凭空"复活"已掉落的物品。
+            MachineMenus.forget(machine.key)
+            MachineInventoryAdapter.dropAll(machine, world, pos)
+            // 完工未落槽的滞留产物也掉落 (否则随实例注销凭空消失)
+            val dropLocation = Location(world, pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5)
+            listOfNotNull(machine.state.pendingOutput, machine.state.pendingByproduct).forEach { pending ->
+                MachineItemKeys.build(pending.key, pending.amount)?.let { stack ->
+                    runCatching { world.dropItemNaturally(dropLocation, stack) }
+                }
+            }
+            machine.state.pendingOutput = null
+            machine.state.pendingByproduct = null
+        }
     }
     @Volatile
     private var controllerId: Int = 0
@@ -155,21 +175,9 @@ class MachineBlockBehavior private constructor(
         val pos = runCatching { LocationUtils.fromBlockPos(posArg) }.getOrNull() ?: return
         val bukkitWorld = LevelWorld(world) ?: return
         val key = io.github.zzzyyylllty.chotenfun.power.PowerNodeKey(bukkitWorld.uid.toString(), pos.x(), pos.y(), pos.z())
-        val machine = MachineRegistry.get(key)
-        if (machine != null) {
-            // 关闭该机器的所有视图并清掉待回写: 否则玩家稍后关闭菜单时会把
-            // 视图内容回写进这个已注销的库存, 凭空"复活"已掉落的物品。
-            MachineMenus.forget(key)
-            // 槽内物品掉落在地上 (CE 摧毁方块本体)
-            MachineInventoryAdapter.dropAll(machine, bukkitWorld, pos)
-            // 完工未落槽的滞留产物也掉落 (否则随实例注销凭空消失)
-            val dropLocation = Location(bukkitWorld, pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5)
-            listOfNotNull(machine.state.pendingOutput, machine.state.pendingByproduct).forEach { pending ->
-                MachineItemKeys.build(pending.key, pending.amount)?.let { stack ->
-                    runCatching { bukkitWorld.dropItemNaturally(dropLocation, stack) }
-                }
-            }
-        }
+        // 兜底: 正常情况下 CE 在写方块状态时已先调 controller.onRemove() 完成
+        // 掉落并注销 (见 MachineBlockEntityController.onRemove), 此处实例一般已不在。
+        MachineRegistry.get(key)?.let { dropContents(it, bukkitWorld, pos) }
         MachineRegistry.unregister(key)
     }
 
@@ -283,17 +291,18 @@ class MachineBlockEntityController(
     }
 
     /**
-     * 方块被**移除/替换** (CE `WorldStorageInjector:122` 的 `preRemove`)。
+     * 方块被**移除/替换** (CE `WorldStorageInjector.removeBlockEntity` 的 `preRemove`)。
      *
-     * 与 [onUnload] 是两个独立回调: CE 在同一位置会先 `preRemove()`
-     * (`:122`) 再 `chunk.removeBlockEntity(pos)` (`:127`), 后者又会触发
-     * `onUnload`。早前这里直接转发 `onUnload()`, 于是每次破坏都跑两遍。
-     * 目前下游 (注销注册表 / forget / 关界面) 都是幂等的, 所以没造成实际损坏,
-     * 但重复调用会让 `MachineEvents` 类的监听方收到双份事件 —— 保持空实现,
-     * 真正的清理统一由 [onUnload] 负责。
+     * 掉落必须在这里做: CE 在原版 `setBlockState` 内就先 `preRemove()` 再
+     * `chunk.removeBlockEntity(pos)` (-> [onUnload] 注销实例), 早于方块行为的
+     * `affectNeighborsAfterRemoval`; 等到那里注册表已查不到实例, 库存会全部消失。
+     * 注销等清理仍统一由随后的 [onUnload] 负责。
      */
     override fun onRemove() {
-        // 无操作: 清理统一在 onUnload 做 (CE 保证它在 removeBlockEntity 时触发)。
+        val instance = live ?: return
+        val world = blockEntity.world ?: return
+        val platformWorld = world.world.platformWorld() as? World ?: return
+        MachineBlockBehavior.dropContents(instance, platformWorld, blockEntity.pos)
     }
 
     // --- 每 tick: 把机器交给调度器 (按需 tick 的入口) ---
@@ -338,7 +347,12 @@ class MachineBlockEntityController(
         // `SimpleStorageBlockEntityController.saveCustomData:54-56` 的做法)。
         // 不关的话, 区块卸载/服务器保存时玩家停在一个已失效的容器上,
         // 后续点击落在幽灵界面里, 且该视图还可能被回写进新实例 (刷物品)。
-        runCatching { MachineMenus.forget(instance.key) }
+        //
+        // 例外: 机器菜单是 TabooLib 虚库存, 自动保存/`/save-all` 也会走到这里,
+        // 机器运行时区块几乎总是脏的 —— 不能每次保存都踢掉玩家的菜单。只把
+        // 已结算的点击回写控制器 (保证存进 NBT 的是最新库存), 不关界面;
+        // 区块真正卸载时由 onUnload 的 forget 关闭。
+        runCatching { MachineMenus.flush(instance.key) }
         runCatching { inventory.viewers.toList().forEach { it.closeInventory() } }
         val stateMap = MachineCodec.serialize(instance.state)
         val root = CompoundTag()

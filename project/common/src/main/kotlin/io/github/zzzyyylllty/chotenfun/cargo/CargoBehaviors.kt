@@ -198,9 +198,11 @@ class CargoUnitStorage(
     override fun snapshot(): Map<String, Int> {
         val inv = inventoryOf() ?: return emptyMap()
         val totals = HashMap<String, Int>()
-        for (i in 0 until inv.size) {
+        // 与 extract 同口径: 只统计输出区里可搬运的普通物品, 否则终端显示的数量取不出来
+        for (i in outputSlots()) {
             val cur = inv.getItem(i) ?: continue
             if (cur.type.isAir) continue
+            if (!CargoTransfer.isPlainStack(cur)) continue
             val key = CargoTransfer.itemKeyOf(cur) ?: continue
             totals[key] = (totals[key] ?: 0) + cur.amount
         }
@@ -388,8 +390,38 @@ class CargoUnitBehavior(
         return CargoUnitStorage({ inventories[key] }, variant)
     }
 
+    /** 每位置上次请求保存时的内容签名 (见 [needsSave])。 */
+    private val savedSignature = ConcurrentHashMap<CargoNodeKey, Int>()
+
+    override fun needsSave(key: CargoNodeKey): Boolean {
+        val inv = inventories[key] ?: return false
+        var sig = 1
+        for (item in inv.contents) sig = 31 * sig + (item?.hashCode() ?: 0)
+        val prev = savedSignature.put(key, sig)
+        return prev != sig
+    }
+
+    override fun onNodeRemoved(key: CargoNodeKey) {
+        val inv = inventories[key] ?: return
+        // 先关闭查看者, 防止玩家在已移除的库存上继续存取 (复制/丢失)
+        closeViewers(inv)
+        val world = runCatching { Bukkit.getWorld(java.util.UUID.fromString(key.worldId)) }.getOrNull() ?: return
+        val loc = org.bukkit.Location(world, key.x + 0.5, key.y + 0.5, key.z + 0.5)
+        for (item in inv.contents) {
+            if (item == null || item.type.isAir) continue
+            world.dropItemNaturally(loc, item)
+        }
+        inv.clear()
+    }
+
     override fun onNodeUnloaded(key: CargoNodeKey) {
-        inventories.remove(key)
+        // 区块卸载: 旧界面不关的话, 重载后会出现两份库存 (旧视图可取 -> 复制)
+        inventories.remove(key)?.let { closeViewers(it) }
+        savedSignature.remove(key)
+    }
+
+    private fun closeViewers(inv: Inventory) {
+        for (viewer in inv.viewers.toList()) runCatching { viewer.closeInventory() }
     }
 
     override fun saveExtra(root: CompoundTag, key: CargoNodeKey) {
@@ -455,12 +487,15 @@ class CargoInjectorStorage(private val injectorKey: CargoNodeKey) : CargoStorage
 
     override fun isOnline(): Boolean = attached() != null
 
+    override fun backingInventory(): Inventory? = attached()
+
     override fun insert(key: String, amount: Int): Int {
         val inv = attached() ?: return 0
+        val slots = ContainerSlots.insertSlots(inv, key) ?: return 0
         val sample = CargoTransfer.buildItem(key, 1) ?: return 0
         val maxStack = sample.maxStackSize
         var remaining = amount
-        for (i in 0 until inv.size) {
+        for (i in slots) {
             if (remaining <= 0) break
             val cur = inv.getItem(i) ?: continue
             if (cur.type.isAir) continue
@@ -475,7 +510,7 @@ class CargoInjectorStorage(private val injectorKey: CargoNodeKey) : CargoStorage
             cur.amount += put
             remaining -= put
         }
-        for (i in 0 until inv.size) {
+        for (i in slots) {
             if (remaining <= 0) break
             val cur = inv.getItem(i)
             if (cur != null && !cur.type.isAir) continue
@@ -498,7 +533,7 @@ class CargoInjectorStorage(private val injectorKey: CargoNodeKey) : CargoStorage
 
     override fun extract(filter: String?, amount: Int): Pair<String, Int>? {
         val inv = attached() ?: return null
-        for (i in 0 until inv.size) {
+        for (i in ContainerSlots.extractSlots(inv)) {
             val cur = inv.getItem(i) ?: continue
             if (cur.type.isAir) continue
             val key = CargoTransfer.itemKeyOf(cur) ?: continue
@@ -527,9 +562,11 @@ class CargoInjectorStorage(private val injectorKey: CargoNodeKey) : CargoStorage
     override fun snapshot(): Map<String, Int> {
         val inv = attached() ?: return emptyMap()
         val totals = HashMap<String, Int>()
-        for (i in 0 until inv.size) {
+        // 与 extract 同口径 (可取槽位 + 普通物品)
+        for (i in ContainerSlots.extractSlots(inv)) {
             val cur = inv.getItem(i) ?: continue
             if (cur.type.isAir) continue
+            if (!CargoTransfer.isPlainStack(cur)) continue
             val key = CargoTransfer.itemKeyOf(cur) ?: continue
             totals[key] = (totals[key] ?: 0) + cur.amount
         }
