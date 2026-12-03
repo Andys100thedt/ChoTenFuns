@@ -1,0 +1,75 @@
+# ===================================================================== //
+#  物品图鉴 - 分类内物品列表
+# ===================================================================== //
+#  菜单 id: guide_category
+#
+#  槽位角色:
+#    guide-item    本页第 n 件物品 (页大小 = 该角色的格子数)
+#    page-info / prev-page / next-page / back / close
+#    decoration    纯展示
+#
+#  菜单自身没有声明 `border` 等模板时, 会自动继承 guide_main 的同名模板,
+#  因此只改 main.yml 就能统一整套图鉴外观。
+
+id: guide_category
+type: chest
+title: "<#6d6d76>图鉴 <#6fb3b0>%category% <#6d6d76>(%page%/%max%)"
+
+items:
+
+  # 物品图标: name 覆盖物品原名, lore 追加在物品自己的描述之后。
+  # 想保留物品原名就把 name 删掉。
+  item:
+    lore:
+      - ""
+      - "<#6d6d76>点击查看配方"
+
+  page-info:
+    material: material:paper
+    name: "<#9a9aa2>第 <#6fb3b0>%page% <#9a9aa2>/ <#6d6d76>%max% <#4f4f56>(%count% 件)"
+
+  prev-page-on:
+    material: material:arrow
+    name: "<#6fb3b0>上一页"
+  prev-page-off:
+    material: material:gray_dye
+    name: "<#6d6d76>上一页"
+
+  next-page-on:
+    material: material:arrow
+    name: "<#6fb3b0>下一页"
+  next-page-off:
+    material: material:gray_dye
+    name: "<#6d6d76>下一页"
+
+  back:
+    material: material:oak_door
+    name: "<#d6c68a>返回分类"
+    lore: ["<#6d6d76>回到分类列表"]
+
+  close:
+    material: material:barrier
+    name: "<#c4797a>关闭"
+    lore: ["<#6d6d76>点击关闭菜单"]
+
+layout:
+  - "#########"
+  - "IIIIIIIII"
+  - "IIIIIIIII"
+  - "IIIIIIIII"
+  - "#########"
+  - "###B#H#N#"   # 45 返回 / 48 关闭 / 53 下一页
+
+chars:
+  "#": border
+  I: guide-item
+  B: back
+  H: close
+  N: next-page
+
+# 页码放在底部中间, 上一页放在 45
+slots:
+  49:
+    role: page-info
+  45:
+    role: prev-page

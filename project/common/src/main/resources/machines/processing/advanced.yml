@@ -1,0 +1,303 @@
+# ---------------------------------------------------------------------------
+# 进阶加工机器 (位于 machines/ 的子目录 - 目录可任意层级嵌套, 递归扫描)
+# ---------------------------------------------------------------------------
+
+electric_grinder:
+  name: "<#9a9aa2>电力磨粉机"
+  type: standard
+  auto-output: true
+  energy:
+    capacity: 10000
+    max-draw: 60
+    idle-drain: 2
+    idle-timeout: 600
+  ui:
+    title: "<#6d6d76>磨粉机 <#9a9aa2>%machine%"
+    layout:
+      - "#########"
+      - "#IICXOOWS"
+      - "#####N#KR"
+    char-filters:
+      I:
+        - material:iron_ore
+        - material:gold_ore
+        - material:copper_ore
+        - material:netherrack
+        - material:blaze_rod
+        - material:bone
+        - material:quartz_block
+        - material:amethyst_shard
+        - chotenfuns:iron_dust
+        - chotenfuns:gold_dust
+        - chotenfuns:copper_dust
+  recipes:
+    electric_grinder_iron:
+      inputs: ["material:iron_ore"]
+      output: chotenfuns:iron_dust
+      output-amount: 2
+      duration: 40
+      energy: 160
+    electric_grinder_gold:
+      inputs: ["material:gold_ore"]
+      output: chotenfuns:gold_dust
+      output-amount: 2
+      duration: 40
+      energy: 160
+    electric_grinder_copper:
+      inputs: ["material:copper_ore"]
+      output: chotenfuns:copper_dust
+      output-amount: 2
+      duration: 40
+      energy: 160
+    electric_grinder_quartz:
+      inputs: ["material:quartz_block"]
+      output: material:quartz
+      output-amount: 4
+      duration: 40
+      energy: 120
+    electric_grinder_blaze:
+      inputs: ["material:blaze_rod"]
+      output: material:blaze_powder
+      output-amount: 2
+      duration: 40
+      energy: 120
+    electric_grinder_bone:
+      inputs: ["material:bone"]
+      output: material:bone_meal
+      output-amount: 5
+      duration: 30
+      energy: 80
+    electric_grinder_amethyst:
+      inputs: ["material:amethyst_shard"]
+      # 按 CONTENT_INVENTORY.md 的登记, 紫水晶碎片磨碎产出石英
+      output: material:quartz
+      duration: 60
+      energy: 160
+
+electric_compressor:
+  name: "<#d6c68a>电力压缩机"
+  type: standard
+  auto-output: true
+  energy:
+    capacity: 8000
+    max-draw: 80
+    idle-drain: 2
+    idle-timeout: 600
+  ui:
+    title: "<#6d6d76>压缩机 <#d6c68a>%machine%"
+    layout:
+      - "#########"
+      - "#IICXOOWS"
+      - "#####N#KR"
+    char-filters:
+      I:
+        - chotenfuns:iron_dust
+        - chotenfuns:gold_dust
+        - chotenfuns:copper_dust
+        - material:iron_ingot
+        - material:gold_ingot
+        - material:copper_ingot
+        - material:snowball
+        - material:coal
+  recipes:
+    # ---- 粉 -> 锭 ----
+    electric_compressor_iron_ingot:
+      inputs: ["chotenfuns:iron_dust*2"]
+      output: material:iron_ingot
+      duration: 30
+      energy: 120
+    electric_compressor_gold_ingot:
+      inputs: ["chotenfuns:gold_dust*2"]
+      output: material:gold_ingot
+      duration: 30
+      energy: 120
+    electric_compressor_copper_ingot:
+      inputs: ["chotenfuns:copper_dust*2"]
+      output: material:copper_ingot
+      duration: 30
+      energy: 120
+    # ---- 锭 -> 板 ----
+    electric_compressor_iron_plate:
+      inputs: ["material:iron_ingot*2"]
+      output: chotenfuns:iron_plate
+      duration: 40
+      energy: 200
+    electric_compressor_gold_plate:
+      inputs: ["material:gold_ingot*2"]
+      output: chotenfuns:gold_plate
+      duration: 40
+      energy: 200
+    electric_compressor_copper_plate:
+      inputs: ["material:copper_ingot*2"]
+      output: chotenfuns:copper_plate
+      duration: 40
+      energy: 200
+    # ---- 其他 ----
+    electric_compressor_coal_block:
+      inputs: ["material:coal*9"]
+      output: material:coal_block
+      duration: 60
+      energy: 100
+    electric_compressor_snow_block:
+      inputs: ["material:snowball*4"]
+      output: material:snow_block
+      duration: 30
+      energy: 60
+
+electric_assembler:
+  name: "<#6fb3b0>电力装配台"
+  type: standard
+  auto-output: true
+  energy:
+    capacity: 20000
+    max-draw: 120
+    idle-drain: 4
+    idle-timeout: 1200
+  ui:
+    title: "<#6d6d76>装配台 <#6fb3b0>%machine%"
+    layout:
+      - "#########"
+      - "#IACXOBOW"
+      - "####S#NKR"
+    char-filters:
+      A:
+        - chotenfuns:iron_plate
+        - chotenfuns:gold_plate
+        - chotenfuns:copper_plate
+        - chotenfuns:iron_gear
+        - chotenfuns:circuit_basic
+        - chotenfuns:ruby
+      B:
+        - chotenfuns:iron_dust
+        - chotenfuns:gold_dust
+        - chotenfuns:copper_dust
+        - chotenfuns:circuit_basic
+        - chotenfuns:ruby_chunk
+        - material:redstone
+  recipes:
+    electric_assembler_iron_gear:
+      inputs: ["chotenfuns:iron_plate*2", "material:iron_ingot*2"]
+      output: chotenfuns:iron_gear
+      duration: 80
+      energy: 400
+    electric_assembler_advanced_gear:
+      inputs: ["chotenfuns:iron_gear*2", "chotenfuns:circuit_basic"]
+      output: chotenfuns:advanced_gear
+      duration: 160
+      energy: 1200
+    electric_assembler_circuit_basic:
+      inputs: ["material:copper_ingot*2", "material:redstone*2"]
+      output: chotenfuns:circuit_basic
+      output-amount: 2
+      duration: 100
+      energy: 500
+    electric_assembler_circuit_advanced:
+      inputs: ["chotenfuns:circuit_basic*2", "chotenfuns:ruby"]
+      output: chotenfuns:circuit_advanced
+      duration: 200
+      energy: 1500
+    electric_assembler_ruby_sword_core:
+      inputs: ["chotenfuns:ruby*2", "chotenfuns:advanced_gear"]
+      output: material:netherite_scrap
+      byproduct: material:experience_bottle
+      byproduct-amount: 2
+      duration: 240
+      energy: 2000
+
+water_collector:
+  name: "<#7289b5>大气集水器"
+  type: material_generator
+  auto-output: true
+  energy:
+    capacity: 4000
+    max-draw: 30
+    idle-drain: 1
+    idle-timeout: 600
+  ui:
+    title: "<#6d6d76>大气集水器 <#7289b5>%machine%"
+    layout:
+      - "#########"
+      - "###CXOOOW"
+      - "#####N#KR"
+  recipes:
+    water_collector_water:
+      inputs: []
+      output: material:water_bucket
+      duration: 200
+      energy: 25
+    water_collector_snow:
+      inputs: ["material:ice"]
+      output: material:snowball
+      output-amount: 8
+      duration: 60
+      energy: 15
+
+arc_furnace:
+  name: "<#b394c7>电弧炉"
+  type: variable
+  auto-output: true
+  energy:
+    capacity: 30000
+    max-draw: 200
+    idle-drain: 3
+    idle-timeout: 800
+  ui:
+    title: "<#6d6d76>电弧炉 <#b394c7>%machine%"
+    layout:
+      - "#########"
+      - "#IICXOOOW"
+      - "#####N#KR"
+    char-filters:
+      I:
+        - material:iron_ingot
+        - material:gold_ingot
+        - material:copper_ingot
+        - chotenfuns:iron_dust
+        - chotenfuns:gold_dust
+        - chotenfuns:copper_dust
+        - material:sand
+        - material:glass
+        - material:iron_ore
+  recipes:
+    arc_furnace_iron:
+      inputs: ["material:iron_ore"]
+      output: material:iron_ingot
+      duration: 30
+      energy: 180
+    arc_furnace_gold:
+      inputs: ["material:gold_ore"]
+      output: material:gold_ingot
+      duration: 30
+      energy: 180
+    arc_furnace_copper:
+      inputs: ["material:copper_ore"]
+      output: material:copper_ingot
+      duration: 30
+      energy: 160
+    arc_furnace_dust_iron:
+      inputs: ["chotenfuns:iron_dust"]
+      output: material:iron_ingot
+      duration: 20
+      energy: 120
+    arc_furnace_dust_gold:
+      inputs: ["chotenfuns:gold_dust"]
+      output: material:gold_ingot
+      duration: 20
+      energy: 120
+    arc_furnace_dust_copper:
+      inputs: ["chotenfuns:copper_dust"]
+      output: material:copper_ingot
+      duration: 20
+      energy: 100
+    arc_furnace_glass:
+      inputs: ["material:sand"]
+      output: material:glass
+      duration: 15
+      energy: 80
+    arc_furnace_plate:
+      inputs: ["material:iron_ingot", "material:coal"]
+      output: chotenfuns:iron_plate
+      output-amount: 2
+      duration: 80
+      energy: 240
+      production-per-tick: 4.0

@@ -1,0 +1,5 @@
+.gradle
+.gradle1
+.idea
+build
+hs_err_pid*.log

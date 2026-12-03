@@ -1,0 +1,123 @@
+# ---------------------------------------------------------------------------
+# ChoTenFuns 机器定义 - 用电加工机器
+#
+# 每个 yml 文件的【根节点】就是一台机器 (key = 机器 id), 因此一个文件可以
+# 声明任意多台机器; machines/ 目录支持任意层级的文件夹嵌套 (递归扫描)。
+# 机器配方挂在所属机器的 `recipes` 节点下, 子键为配方 id (全局唯一),
+# `machine` 字段可省略 (默认即所属机器)。
+#
+# 删除某个根节点或整个文件后 reload, 对应机器与配方会被注销 (删文件 = 删机器)。
+# 也可以用代码注册: MachineApi.registerMachine(definition) /
+# MachineApi.registerRecipe(recipe), 两种形式可混用。
+#
+# 字段说明 (根节点):
+#   name            展示名 (MiniMessage)
+#   type            机器类型: standard / variable / material_generator / solar / fuel / dynamic
+#   group           配方分组 (缺省 = 机器 id)
+#   comparator-fill 比较器填充比例来源: energy (默认) / output
+#   auto-output     是否允许自动输出 (默认 false)
+#   energy:         能量参数
+#     capacity      内部缓存上限 (默认 10000; 发电机默认 0)
+#     max-draw      每 tick 最大取电 (默认按类型, 发电机固定 0)
+#     idle-drain    待机每 tick 消耗 (默认 0)
+#     idle-timeout  空闲自动关闭阈值 tick (默认 0 = 不关闭)
+#   generation:     发电参数 (仅发电机)
+#     per-tick      每 tick 发电量
+#     multiplier    可变发电机发电量系数
+#   solar:          太阳能配置 (仅 type: solar 生效)
+#     base          全采光每 tick 发电量 (缺省回退 per-tick)
+#     night-factor  夜晚系数 (默认 0.0)
+#     world-factors 按 Bukkit 世界名的系数表 (world/world_nether/...; 小写, 支持 "*" 通配)
+#   fuels:          燃料表 (燃料发电机): map 简写 (物品: 时长) 或列表
+#   slots:          显式槽位列表 (index/role/filter/can-input/can-output)
+#   ui:             菜单配置
+#     rows          行数 (缺省 = 布局行数)
+#     title         标题
+#     layout        布局字符行 (9 列; #=空白, 见 char-roles)
+#     char-roles    字符 -> 槽位角色覆盖 (默认 I/O/F/E/C/P/V/D/L/U)
+#     char-filters  字符 -> 物品过滤表
+#     row-offset    布局首行对应的库存行 (默认 0)
+#     *-char        图标字符 (progress/energy/status/info/pause/redstone/auto-output),
+#                   空串 / none 表示禁用
+#   recipes:        机器配方表 (见各机器示例)
+# ---------------------------------------------------------------------------
+
+electric_furnace:
+  name: "<#c2a06a>电炉"
+  type: standard
+  energy:
+    capacity: 5000
+    max-draw: 40
+    idle-drain: 1
+    idle-timeout: 1200
+  ui:
+    title: "<#6d6d76>电炉 <#c2a06a>%machine%"
+    layout:
+      - "#########"
+      - "#I#X#O#WS"
+      - "#####N#KR"
+    char-filters:
+      I:
+        - material:iron_ore
+        - material:gold_ore
+        - material:copper_ore
+        - material:ancient_debris
+        - material:sand
+        - material:cobblestone
+        - chotenfuns:ruby_chunk
+  recipes:
+    electric_furnace_smelt_iron:
+      inputs: ["material:iron_ore"]
+      output: material:iron_ingot
+      duration: 100
+      energy: 200
+    electric_furnace_smelt_gold:
+      inputs: ["material:gold_ore"]
+      output: material:gold_ingot
+      duration: 100
+      energy: 200
+    electric_furnace_smelt_copper:
+      inputs: ["material:copper_ore"]
+      output: material:copper_ingot
+      duration: 120
+      energy: 240
+    electric_furnace_smelt_sand:
+      inputs: ["material:sand"]
+      output: material:glass
+      duration: 80
+      energy: 120
+    electric_furnace_smelt_ruby:
+      inputs: ["chotenfuns:ruby_chunk*4"]
+      output: chotenfuns:ruby
+      duration: 200
+      energy: 800
+      priority: 1
+
+electric_crusher:
+  name: "<#6fb3b0>电力破碎机"
+  type: standard
+  energy:
+    capacity: 10000
+    max-draw: 60
+    idle-drain: 2
+    idle-timeout: 600
+  ui:
+    title: "<#6d6d76>破碎机 <#6fb3b0>%machine%"
+    layout:
+      - "#########"
+      - "#IICXOOWS"
+      - "#P###N#KR"
+    char-roles:
+      P: byproduct
+  recipes:
+    electric_crusher_iron:
+      inputs: ["material:iron_ingot"]
+      output: material:raw_iron
+      byproduct: material:gravel
+      duration: 60
+      energy: 120
+    electric_crusher_cobblestone:
+      inputs: ["material:cobblestone"]
+      output: material:gravel
+      duration: 40
+      energy: 60

@@ -1,0 +1,49 @@
+# ChoTenFuns 物流节点定义 — 核心拓扑 (货运中心 / 链接用)
+#
+# 每个文件根节点 = 一个物流节点 id; 一个文件可声明任意多个节点;
+# 支持任意层级文件夹嵌套 (递归扫描)。/ctf reload 重读, 删文件/删节点即注销。
+#
+# CE 方块接入 (引用定义, 类别决定行为类型与是否 tick):
+#   behavior:
+#     type: chotenfun:cargo_hub      # 货运中心 (不 tick)
+#     cargo: cargo_hub               # 引用本文件的节点 id
+#
+# 类别 -> CE 行为类型 (不 tick 的类别零节拍开销):
+#   hub       -> chotenfun:cargo_hub       货运中心 (计费入口)
+#   link      -> chotenfun:cargo_link      链接用: 连接桥/注入器/终端
+#   transport -> chotenfun:cargo_transport 传输用: 对点/网状/链式/坐标/无线
+#   storage   -> chotenfun:cargo_storage   储存单元 (仅分层/堆叠变体 tick)
+#   machine   -> chotenfun:cargo_machine   加工用: 配方编码/自动合成/清除器
+# (chotenfun:cargo 保留为兼容入口, 按定义类别自动决定 tick)
+#
+# 字段:
+#   cargo-type    行为实现类型 (hub/bridge/unit/injector/point_single/point/mesh/
+#                 chain/coordinate/wireless_tx/wireless_rx/recipe_encoder/
+#                 auto_crafter/auto_crafter_reserve/destroyer/terminal)
+#   node-type     网络节点类型 (省略从 cargo-type 推断)
+#   category      类别 (省略从 cargo-type 推断)
+#   link-distance 拓扑连接距离 (欧氏, 与电力同算法; 默认 8)
+#   variant       储存单元变体 (仅 unit): plain/layered/limited/stacked/组合
+#   params        透传参数段 (也可顶层平铺, params 优先):
+#                 rate / range / facing / filter / energy-per-item /
+#                 energy-per-craft / template ...
+
+# 货运中心: 每网络恰好 1 个, 兼电力 consumer (计费入口); 无节拍逻辑
+cargo_hub:
+  cargo-type: hub
+  link-distance: 8
+
+# 物流连接桥: 扩展连接距离; 纯拓扑, 不 tick
+cargo_bridge:
+  cargo-type: bridge
+  link-distance: 8
+
+# 物流注入器: 接入相邻原版容器; 纯拓扑, 不 tick
+cargo_injector:
+  cargo-type: injector
+  link-distance: 8
+
+# 物流终端: 右键打开检索/存取 GUI; 交互节点, 不 tick
+cargo_terminal:
+  cargo-type: terminal
+  link-distance: 8

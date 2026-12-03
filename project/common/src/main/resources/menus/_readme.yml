@@ -1,0 +1,180 @@
+# ===================================================================== //
+#  ChoTenFuns - 菜单配置总说明
+# ===================================================================== //
+#
+# /ctf reload 会重读本文件夹 (menus/) 下的所有 .yml。
+#
+# --------------------------------------------------------------------- //
+# 1. 菜单 id 从哪来
+# --------------------------------------------------------------------- //
+#   id 优先级: 文件里显式写的 `id:` > 由路径推导
+#
+#   menus/guide/main.yml      -> guide_main
+#   menus/guide/category.yml  -> guide_category
+#   menus/machine/default.yml -> machine_default   (显式 id: machine 覆盖)
+#
+#   一个文件可以写多个菜单:
+#     menus:            # 顶层 menus 段, 每个子键是一个菜单 id
+#       shop_main: {...}
+#     menu: {...}       # 只写一个菜单
+#     直接写菜单字段      # 根节点就是菜单
+#
+# --------------------------------------------------------------------- //
+# 2. 一个菜单能写什么
+# --------------------------------------------------------------------- //
+#   id:         菜单 id (可选)
+#   type:       chest | hopper | anvil | storable-chest | pageable-chest
+#   rows:       1..6 (chest 省略时按 layout 行数自动推导)
+#   title:      标题, 支持 MiniMessage 与 %占位符%
+#   permission: 打开所需权限 (宿主代码自行校验)
+#   items:      物品模板表 (见 §3)
+#   actions:    角色级默认点击动作 (见 §5)
+#   sounds:     音效 (open / click / close)
+#   bar-length: 进度条字符数 (机器菜单用)
+#   layout:     布局字符串列表 (见 §4)
+#   chars:      字符 -> 角色 的简写表 (见 §4)
+#   slots:      数字槽位或单字符键的详细声明 (见 §4)
+#   sub-menus:  同文件嵌套的其他菜单 (自动继承父级 items)
+#
+# --------------------------------------------------------------------- //
+# 3. items: 物品模板
+# --------------------------------------------------------------------- //
+#   items:
+#     back:
+#       material: material:arrow            # 来源: 见下
+#       name: "<#6fb3b0>返回"
+#       lore:
+#         - "<#9a9aa2>点击返回上一级"
+#       item-model: "chotenfuns:item/gui/back"   # 1.21.2+ 自定义模型
+#       custom-model-data: 1001                 # 低版本回退
+#       amount: 1
+#       glint: false
+#       unbreakable: false
+#       damage: 0
+#
+#   material 支持:
+#     diamond                    原版材质 (大小写不敏感)
+#     material:diamond           同上, 显式前缀
+#     chotenfuns:ruby_chip       本插件物品 (带 NBT 标识)
+#     itemsadder:ruby_sword      外部物品源 (ItemBridge)
+#     #minecraft:wool            物品标签 (取第一个可构建材质)
+#
+#   也可以写成 CraftEngine 风格:
+#     back:
+#       material: arrow
+#       data:
+#         item_name: "<#6fb3b0>返回"
+#         lore: ["<#9a9aa2>点击返回"]
+#
+#   文本里的占位符在构建时替换:
+#     %page% %max% %count% %category% %item% %machine% %status% ...
+#
+# --------------------------------------------------------------------- //
+# 4. layout: 布局
+# --------------------------------------------------------------------- //
+#   layout:
+#     - "#########"
+#     - "##A###B##"
+#     - "#########"
+#
+#   每行最多 9 个字符 (超出部分忽略), 行从上到下对应库存第 0..N 行。
+#   空格 = 留空 (不填物品)。同一字符可出现多次, 共享同一份声明。
+#
+#   chars:                     # 简写: 字符 -> 角色
+#     "#": border
+#     A: decoration
+#
+#   slots:                     # 详细声明 (字符键)
+#     A:
+#       role: open             # 或 type:
+#       item: sword-icon
+#       action: "menu: shop_detail"
+#     B:
+#       role: close
+#       item: close
+#
+#   slots:                     # 详细声明 (数字键, 绝对槽位 0..53)
+#      49: { role: page-info, item: page-info }
+#
+#   同一个格子既有布局又有 slots 声明时, slots 优先。
+#   角色列表见 §6。
+#
+# --------------------------------------------------------------------- //
+# 5. actions: 点击动作
+# --------------------------------------------------------------------- //
+#   每个槽位可以写 `action:`, 也可以写单行字符串:
+#     action: "close"
+#     action: "back"
+#     action: "next-page"
+#     action: "prev-page"
+#     action: "menu: shop_main"                 打开另一个菜单
+#     action: "menu: guide_category#weapons"    带参数的菜单
+#     action: "player-command: spawn"           玩家身份执行
+#     action: "console-command: say hi"         控制台身份执行
+#     action: "give: material:diamond 4"        给物品
+#     action: "message: <green>你好"
+#     action: "sound: minecraft:ui.button.click"
+#
+#   也可以写成一段:
+#     action:
+#       type: player-command
+#       commands: ["spawn", "hat"]
+#       message: "<green>已执行"
+#       sound: "minecraft:ui.button.click"
+#       permission: "chotenfuns.shop"
+#       cooldown: 0
+#
+#   `actions:` 段可以给"角色"设默认动作, 免去逐格书写:
+#     actions:
+#       close: close
+#       back: "menu: guide_main"
+#       next-page: next-page
+#
+# --------------------------------------------------------------------- //
+# 6. 角色表 (role / type 可填的值)
+# --------------------------------------------------------------------- //
+#   empty                 空槽 (不放任何物品)
+#   border                装饰边框
+#   decoration            纯展示
+#   prev-page             上一页
+#   next-page             下一页
+#   page-info             页码指示
+#   back                  返回
+#   close                 关闭
+#   open                  打开其他菜单
+#   command               指令
+#   guide-category        图鉴: 分类入口
+#   guide-item            图鉴: 物品入口
+#   guide-item-display    图鉴: 物品详情大图
+#   recipe-slot           图鉴: 配方原料格
+#   recipe-result         图鉴: 配方结果格
+#   recipe-type           图鉴: 配方类型图标
+#   recipe-missing        图鉴: 无配方占位
+#   arrow                 图鉴: 箭头
+#   machine-slot          机器: 容器槽 (可放/取)
+#   machine-progress      机器: 进度
+#   machine-energy        机器: 能量
+#   machine-status        机器: 状态
+#   machine-info          机器: 信息
+#   machine-pause         机器: 暂停/继续
+#   machine-redstone      机器: 红石模式
+#   machine-auto-output   机器: 自动输出
+#   cargo-item            物流: 物品格
+#   cargo-info            物流: 信息
+#
+#   别名: prev / next / page / info / return / exit / frame / glass / display ...
+#
+# --------------------------------------------------------------------- //
+# 7. 校验
+# --------------------------------------------------------------------- //
+#   /ctfdebug menu list            列出已加载菜单
+#   /ctfdebug menu check           校验槽位越界/未知模板/未使用字符
+#   /ctfdebug menu show <id>       用字符网格打印菜单
+#
+# ===================================================================== //
+
+# 本文件不需要 id (它是说明), 若你想删掉它也没关系。
+id: _readme
+enabled: false
+title: "<#6d6d76>菜单说明"
+rows: 1

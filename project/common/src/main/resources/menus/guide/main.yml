@@ -1,0 +1,106 @@
+# ===================================================================== //
+#  物品图鉴 - 主菜单 (分类列表)
+# ===================================================================== //
+#  菜单 id: guide_main
+#
+#  槽位角色:
+#    guide-category  本页第 n 个分类 (按分类优先级顺序铺满所有该角色的格子)
+#    page-info       页码
+#    prev-page / next-page  翻页
+#    close           关闭
+#    decoration      纯展示
+#
+#  分类可以在 categories/*.yml 里写 `slot: 12` 固定到某个内容格 (9..35),
+#  没写的按顺序填充剩余格子。
+#
+#  页大小 = 布局里 guide-category 的格子数量 (下面模板是 3 行 x 7 列 = 21)。
+
+id: guide_main
+type: chest
+title: "<#6d6d76>物品图鉴 <#6fb3b0>分类 <#6d6d76>(%page%/%max%)"
+
+items:
+
+  # ---- 装饰 -------------------------------------------------------- //
+  border:
+    material: material:black_stained_glass_pane
+    name: " "
+    # 想要更精致的外观, 用 item-model (需要 1.21.2+):
+    # item-model: "chotenfuns:item/gui/border"
+
+  info:
+    material: material:knowledge_book
+    name: "<#6fb3b0>物品图鉴"
+    lore:
+      - "<#9a9aa2>当前共 <#e4e4e8>%count% <#9a9aa2>个分类"
+      - "<#6d6d76>点击分类查看其下的物品"
+
+  # ---- 分类图标 ---------------------------------------------------- //
+  # 材质可被 categories/*.yml 的 `material:` 覆盖; 名字取分类名。
+  category:
+    material: material:chest
+    name: "<#e4e4e8>%category%"
+    lore:
+      - "<#9a9aa2>共 <#6fb3b0>%count%<#9a9aa2> 件物品"
+      - "<#6d6d76>点击打开分类"
+    # 全部类别共用同一张贴图时:
+    # item-model: "chotenfuns:item/gui/category"
+
+  # ---- 翻页 -------------------------------------------------------- //
+  # `<名字>-on` / `<名字>-off` 两套外观会自动切换
+  page-info:
+    material: material:paper
+    name: "<#9a9aa2>第 <#6fb3b0>%page% <#9a9aa2>/ <#6d6d76>%max%"
+
+  prev-page-on:
+    material: material:arrow
+    name: "<#6fb3b0>上一页"
+    lore: ["<#9a9aa2>当前第 <#e4e4e8>%page% <#9a9aa2>页"]
+  prev-page-off:
+    material: material:gray_dye
+    name: "<#6d6d76>上一页"
+    lore: ["<#4f4f56>已经是第一页"]
+
+  next-page-on:
+    material: material:arrow
+    name: "<#6fb3b0>下一页"
+  next-page-off:
+    material: material:gray_dye
+    name: "<#6d6d76>下一页"
+    lore: ["<#4f4f56>已经是最后一页"]
+
+  close:
+    material: material:barrier
+    name: "<#c4797a>关闭"
+    lore: ["<#6d6d76>点击关闭菜单"]
+
+# 布局: 6 行 x 9 列 (每格都要有角色, 否则游戏里会露出空槽)
+#   第 0 行  边框
+#   第 1..3 行 分类 (每行 7 格, 左右各 1 格边框)
+#   第 4 行  页码 + 底部装饰
+#   第 5 行  上一页 / 关闭 / 下一页
+layout:
+  - "#########"
+  - "#CCCCCCC#"
+  - "#CCCCCCC#"
+  - "#CCCCCCC#"
+  - "#####I###"
+  - "##P##H##N"   # 45 上一页 / 48 关闭 / 52 下一页
+
+chars:
+  "#": border
+  C: guide-category
+  I: page-info
+  P: prev-page
+  N: next-page
+  H: close
+
+# 4 号格子 (顶部中间) 放说明图标
+slots:
+  4:
+    role: decoration
+    item: info
+
+# 点击音效 (可选)
+sounds:
+  open: "minecraft:ui.button.click"

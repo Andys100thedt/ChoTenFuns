@@ -1,0 +1,30 @@
+# ChoTenFuns 物流节点定义 — 加工用 (machine 类别, 均需要 ticker)
+#
+# 根节点 = 一个节点 id; 字段参考 core.yml 文件头。
+# params 常用键: rate / template / energy-per-craft ...
+
+# 配方编码器: 从模板方块读取 3x3 合成表并缓存
+cargo_recipe_encoder:
+  cargo-type: recipe_encoder
+  params:
+    template: chotenfun:crafting_template
+
+# 自动合成机: 按编码配方批量合成
+cargo_auto_crafter:
+  cargo-type: auto_crafter
+  params:
+    rate: 64
+    energy-per-craft: 50
+
+# 自动合成机·储备版: 过量产物存入储备缓存
+cargo_auto_crafter_reserve:
+  cargo-type: auto_crafter_reserve
+  params:
+    rate: 64
+    energy-per-craft: 50
+
+# 物流清除器: 沿朝向粉碎物品并回收资源
+cargo_destroyer:
+  cargo-type: destroyer
+  params:
+    rate: 64

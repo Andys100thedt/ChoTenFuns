@@ -1,0 +1,463 @@
+package io.github.zzzyyylllty.chotenfun.cargo
+
+import io.github.zzzyyylllty.chotenfun.ChoTenFun
+import io.github.zzzyyylllty.chotenfun.machine.MachineItemKeys
+import io.github.zzzyyylllty.chotenfun.power.PowerNodeBridge
+import io.github.zzzyyylllty.chotenfun.power.PowerNodeKey
+import net.momirealms.craftengine.bukkit.block.behavior.BukkitBlockBehavior
+import net.momirealms.craftengine.core.block.BlockDefinition
+import net.momirealms.craftengine.core.block.behavior.BlockBehavior
+import net.momirealms.craftengine.core.block.behavior.BlockBehaviorFactory
+import net.momirealms.craftengine.core.block.behavior.EntityBlock
+import net.momirealms.craftengine.core.block.entity.BlockEntity
+import net.momirealms.craftengine.core.block.entity.BlockEntityController
+import net.momirealms.craftengine.core.block.entity.tick.BlockEntityTicker
+import net.momirealms.craftengine.core.plugin.config.ConfigSection
+import net.momirealms.craftengine.core.world.CEWorld
+import net.momirealms.craftengine.core.block.ImmutableBlockState
+import net.momirealms.craftengine.libraries.nbt.CompoundTag
+import org.bukkit.World
+import taboolib.common.platform.function.warning
+
+/**
+ * 物流方块行为基类。
+ *
+ * CE 侧接入 (外部方块定义):
+ * ```yaml
+ * behavior:
+ *   type: chotenfun:cargo
+ *   cargo-type: hub              # hub/bridge/unit/injector + 传输器类型
+ *   link-distance: 8             # 拓扑连接距离
+ *   variant: layered             # 物流单元变体 (仅 unit)
+ *   energy-per-item: 1           # 按传输计费 (B/件, 仅传输器; 0 = 免电)
+ * ```
+ *
+ * 生命周期与机器一致: EntityBlock -> 控制器; 控制器 onLoad/onUnload 时把
+ * [CargoNode] 注册进 [CargoNetworkManager] (区块加载才在线)。
+ * 计费走节点所在电力网络池 (中枢同时注册为电力 consumer; 断电停摆)。
+ *
+ * 节拍: 控制器 ticker 每 MC tick 由 CE 调用, 内部按 ChoTen tick 周期
+ * (machine.ctick-interval, 与机器同一节拍源) 门控, 主线程串行, 不重叠。
+ */
+abstract class CargoBlockBehavior protected constructor(
+    blockDefinition: BlockDefinition,
+    val nodeType: CargoNodeType,
+    val linkDistance: Int,
+    /** 单元变体 (仅 UNIT; 其他类型忽略) */
+    val unitVariant: CargoUnitVariant = CargoUnitVariant(),
+) : BukkitBlockBehavior(blockDefinition), EntityBlock {
+
+    /**
+     * 是否需要 CE 方块实体 ticker (纯拓扑/交互节点 false -> 不挂 ticker, 节约性能)。
+     * 由 [CargoFactory] 在构造后按类别设置 (行为是每方块定义单例, 一次性赋值)。
+     */
+    internal var ticking: Boolean = true
+
+    companion object {
+        const val TYPE = "chotenfun:cargo"
+        val FACTORY: BlockBehaviorFactory<BlockBehavior> = CargoFactory(null)
+
+        /** 分类别行为类型 (chotenfun:cargo_hub / cargo_link / ...); 与 TYPE 同时注册。 */
+        fun factoryFor(category: CargoCategory): BlockBehaviorFactory<BlockBehavior> = CargoFactory(category)
+    }
+
+    @Volatile
+    private var controllerId: Int = 0
+
+    final override fun initControllerId(id: Int) {
+        this.controllerId = id
+    }
+
+    final override fun createBlockEntityController(blockEntity: BlockEntity): BlockEntityController =
+        CargoBlockEntityController(blockEntity, this)
+
+    /** 子类实现: 每 ChoTen tick 调用一次 (主线程)。 */
+    protected abstract fun onCargoTick(key: CargoNodeKey)
+
+    /** 子类在节点注册后恢复状态 (onLoad 尾声, 主线程)。 */
+    protected open fun onNodeLoaded(key: CargoNodeKey) {}
+
+    /** 子类在节点注销前保存状态 (onUnload 先于注册表移除调用)。 */
+    protected open fun onNodeSaving(key: CargoNodeKey) {}
+
+    /** 子类在节点注销后清理 per-key 状态 (库存/频道/目标等)。 */
+    protected open fun onNodeUnloaded(key: CargoNodeKey) {}
+
+    /** 子类创建库存钩子 (unit/injector 返回实现, 纯拓扑节点返回 null)。 */
+    protected open fun createStorage(key: CargoNodeKey): CargoStorage? = null
+
+    /** 控制器桥 (protected 跨类访问)。 */
+    internal fun createStoragePublic(key: CargoNodeKey): CargoStorage? = createStorage(key)
+
+    internal fun notifyNodeLoaded(key: CargoNodeKey) {
+        // 调试反查表: "位置 -> 行为实例" (频道/目标/蓝图都挂在行为上)
+        CargoBlockBehaviorRegistry.registerBehavior(key, this)
+        onNodeLoaded(key)
+    }
+
+    internal fun notifyNodeSaving(key: CargoNodeKey) = onNodeSaving(key)
+
+    internal fun notifyNodeUnloaded(key: CargoNodeKey) {
+        onNodeUnloaded(key)
+        CargoBlockBehaviorRegistry.unregister(key)
+    }
+
+    internal fun dispatchTick(key: CargoNodeKey) {
+        io.github.zzzyyylllty.chotenfun.debug.DebugCore.transportCalls.incrementAndGet()
+        if (io.github.zzzyyylllty.chotenfun.debug.DebugCore.tracing) {
+            io.github.zzzyyylllty.chotenfun.debug.DebugCore.trace("cargo ${nodeType.name.lowercase()} tick @${key.x},${key.y},${key.z}")
+        }
+        if (io.github.zzzyyylllty.chotenfun.debug.DebugState.isMarked(key)) {
+            io.github.zzzyyylllty.chotenfun.debug.DebugState.emit(
+                io.github.zzzyyylllty.chotenfun.debug.DebugState.worldOf(key.worldId), key.x, key.y, key.z,
+                org.bukkit.Color.fromRGB(0xFFD966),
+            )
+        }
+        onCargoTick(key)
+    }
+
+    /** 控制器调用: 子类持久化 (NBT root 为 chotenfun_cargo 标签内容)。 */
+    internal fun dispatchSave(root: CompoundTag, key: CargoNodeKey?) {
+        if (key == null) return
+        // 调试标记随存档保存 (跨重启的周期性问题排查)
+        saveDebugFlag(root, key)
+        saveExtra(root, key)
+    }
+
+    internal fun dispatchLoad(root: CompoundTag, key: CargoNodeKey) {
+        loadDebugFlag(root, key)
+        loadExtra(root, key)
+    }
+
+    /** NBT 键: 调试标记 (bytе 1 = 标记)。 */
+    private fun saveDebugFlag(root: CompoundTag, key: CargoNodeKey) {
+        if (io.github.zzzyyylllty.chotenfun.debug.DebugState.shouldPersist(key)) root.putBoolean("debug", true)
+    }
+
+    private fun loadDebugFlag(root: CompoundTag, key: CargoNodeKey) {
+        val stored = runCatching { root.getBoolean("debug", false) }.getOrDefault(false)
+        io.github.zzzyyylllty.chotenfun.debug.DebugState.load(key, stored)
+    }
+
+    /** 子类持久化钩子 (onLoad 内调用, storage/状态档已建; key 非空)。 */
+    protected open fun saveExtra(root: CompoundTag, key: CargoNodeKey) {}
+
+    protected open fun loadExtra(root: CompoundTag, key: CargoNodeKey) {}
+}
+
+/** Level -> Bukkit World 桥 (与电力行为同一约定: LevelProxy.getWorld)。 */
+internal object LevelWorldBridge {
+    fun world(level: Any): World? = when (level) {
+        is World -> level
+        else -> runCatching {
+            net.momirealms.craftengine.proxy.minecraft.world.level.LevelProxy.INSTANCE.getWorld(level) as World
+        }.getOrNull()
+    }
+}
+
+internal fun blockEntityKey(entity: BlockEntity): CargoNodeKey? {
+    val world = entity.world ?: return null
+    val bukkit = LevelWorldBridge.world(world) ?: return null
+    return CargoNodeKey(bukkit.uid.toString(), entity.pos.x(), entity.pos.y(), entity.pos.z())
+}
+
+/**
+ * 物流区块实体控制器: ChoTen tick 门控 ticker + 节点生命周期 + NBT 委托。
+ */
+class CargoBlockEntityController(
+    blockEntity: BlockEntity,
+    private val behavior: CargoBlockBehavior,
+) : BlockEntityController(blockEntity) {
+
+    // 不缓存: reload 修改 machine.ctick-interval 后须即时生效
+    private fun interval(): Long = cargoTickInterval()
+    private var subTick = 0L
+    private var key: CargoNodeKey? = null
+
+    /** loadCustomData 先于 onLoad (区块反序列化): 暂存, onLoad 建档后应用。 */
+    private var pendingNbt: CompoundTag? = null
+
+    override fun onLoad() {
+        val k = blockEntityKey(blockEntity) ?: return
+        key = k
+        val storage = behavior.createStoragePublic(k)
+        CargoNetworkManager.register(CargoNode(k, behavior.nodeType, behavior.linkDistance, behavior.unitVariant, storage))
+        // 中枢接入电网 (电力 consumer): 物流传送的计费入口
+        if (behavior.nodeType == CargoNodeType.HUB) {
+            PowerNodeBridge.registerMachineNode(PowerNodeKey(k.worldId, k.x, k.y, k.z))
+        }
+        // NBT 恢复 (storage 已建; behavior 在此按 key 建档)
+        pendingNbt?.let { behavior.dispatchLoad(it, k) }
+        pendingNbt = null
+        behavior.notifyNodeLoaded(k)
+        CargoScheduler.markDirty()
+    }
+
+    override fun onUnload() {
+        val k = key ?: return
+        behavior.notifyNodeSaving(k)
+        CargoNetworkManager.unregister(k)
+        CargoScheduler.markDirty()
+        behavior.notifyNodeUnloaded(k)
+        if (behavior.nodeType == CargoNodeType.HUB) {
+            PowerNodeBridge.unregisterMachineNode(PowerNodeKey(k.worldId, k.x, k.y, k.z))
+        }
+        key = null
+    }
+
+    override fun <C : BlockEntityController> createBlockEntityTicker(
+        world: CEWorld,
+        blockState: ImmutableBlockState
+    ): BlockEntityTicker<C>? {
+        // 非 tick 类别 (纯拓扑/交互节点) 返回 null: CE 不创建 ticker, 零节拍开销
+        if (!behavior.ticking) return null
+        return BlockEntityController.createTickerHelper(
+            BlockEntityTicker<CargoBlockEntityController> { _, _, _, controller -> controller.onTick() }
+        )
+    }
+
+    fun onTick() {
+        if (++subTick < interval()) return
+        subTick = 0
+        val k = key ?: return
+        behavior.dispatchTick(k)
+        // 本 tick 可能改动了库存/内部状态 (单元里的物品、传输器缓存等), 但都不动
+        // 方块状态 -> CE 不会把区块标脏 -> 卸载时不调 saveCustomData, 物品在
+        // 重启/走远后凭空消失。这里按 tick 结束统一请求一次保存。
+        markDirty()
+    }
+
+    /**
+     * 把本方块所在区块标记为需要保存。
+     *
+     * 见 [onTick] 的说明: 物流状态只写在自定义 NBT 里, 必须主动请求保存。
+     */
+    fun markDirty() {
+        runCatching { blockEntity.world?.blockEntityChanged(blockEntity.pos) }
+    }
+
+    override fun saveCustomData(data: CompoundTag) {
+        behavior.dispatchSave(data, key)
+    }
+
+    override fun loadCustomData(data: CompoundTag) {
+        // loadCustomData 先于 onLoad (区块反序列化): 暂存引用, onLoad 建档后应用
+        pendingNbt = data
+    }
+
+    companion object {
+        @Volatile
+        var tickIntervalOverride: Long = -1L
+
+        fun cargoTickInterval(): Long {
+            if (tickIntervalOverride > 0) return tickIntervalOverride
+            return runCatching {
+                ChoTenFun.config.getLong("machine.ctick-interval", 10L)
+            }.getOrDefault(10L).coerceAtLeast(1L)
+        }
+    }
+}
+
+/**
+ * `chotenfun:cargo*` 行为工厂: 按类别注册多个 CE 行为类型 ([forcedCategory]),
+ * 以节约性能 —— 纯拓扑/交互类别 (hub/link) 的方块实体不挂 ticker。
+ *
+ * 参数来源:
+ *  1. `cargo: <id>` -> [CargoDefinitionRegistry] 定义 (yml 文件 / API 注册),
+ *     参数全部来自定义, CE behavior 段内联 key 可逐项覆盖;
+ *  2. 兼容旧写法: 无 `cargo` 时从 behavior 段内联读取 (cargo-type/link-distance/...),
+ *     类别从 cargo-type 推断。
+ */
+class CargoFactory(private val forcedCategory: CargoCategory?) : BlockBehaviorFactory<BlockBehavior> {
+    override fun create(block: BlockDefinition, section: ConfigSection): BlockBehavior {
+        val defId = section.getString("cargo", "")?.takeIf { it.isNotBlank() }
+            ?: section.getString("node", "")?.takeIf { it.isNotBlank() }
+        if (defId != null) {
+            val def = CargoDefinitionRegistry.get(defId)
+            if (def == null) {
+                warning("[ChoTenFuns] Unknown cargo node '$defId' in block '${block.id().asString()}' (not registered) - cargo block will not work")
+                return InertCargoBlockBehavior(block)
+            }
+            val category = forcedCategory ?: def.category
+            if (forcedCategory != null && forcedCategory != def.category) {
+                warning("[ChoTenFuns] Cargo node '$defId' is category ${def.category} but block '${block.id().asString()}' uses chotenfun:${forcedCategory.behaviorId} - behavior follows the definition")
+            }
+            val linkDistance = if (section.containsKey("link-distance")) section.getInt("link-distance", def.linkDistance).coerceAtLeast(0) else def.linkDistance
+            val variant = if (section.containsKey("variant")) CargoUnitVariant.parse(section.getString("variant", "")) else def.variant
+            val effective = def.copy(linkDistance = linkDistance, variant = variant)
+            val behavior = CargoBehaviors.create(
+                effective.cargoType, block, effective.nodeType, effective.linkDistance, effective.variant,
+                effective.toConfigSection(section),
+            )
+            if (behavior == null) {
+                warning("[ChoTenFuns] Unknown cargo-type '${def.cargoType}' of cargo node '$defId' - cargo block will not work")
+            }
+            return (behavior ?: InertCargoBlockBehavior(block)).also { (it as? CargoBlockBehavior)?.ticking = effective.ticking() }
+        }
+
+        // 兼容路径: 内联参数
+        val cargoType = section.getString("cargo-type", "hub") ?: "hub"
+        val nodeRaw = section.getString("node-type", "")?.takeIf { it.isNotBlank() }
+        val nodeType = CargoNodeType.parse(nodeRaw ?: cargoType)
+            ?: CargoNodeType.UNIT
+        val linkDistance = section.getInt("link-distance", 8).coerceAtLeast(0)
+        val variantRaw = section.getString("variant", "")?.takeIf { it.isNotBlank() }
+        val variant = CargoUnitVariant.parse(variantRaw)
+        val category = forcedCategory ?: CargoCategory.parse(section.getString("category")) ?: CargoCategory.of(cargoType)
+        val ticking = category.ticking && (category != CargoCategory.STORAGE || variant.layered || variant.stacking)
+        val behavior = CargoBehaviors.create(cargoType, block, nodeType, linkDistance, variant, section)
+        if (behavior == null) {
+            warning("[ChoTenFuns] Unknown cargo-type '$cargoType' in block '${block.id().asString()}' - cargo block will not work")
+        }
+        return (behavior ?: InertCargoBlockBehavior(block)).also { (it as? CargoBlockBehavior)?.ticking = ticking }
+    }
+}
+
+/** 未知 cargo-type 的空实现 (与电力 Inert 行为同纪律)。 */
+class InertCargoBlockBehavior(blockDefinition: BlockDefinition) : BukkitBlockBehavior(blockDefinition)
+
+/**
+ * 一次物流搬运的结算: 计费 + 移动。
+ *
+ * 按传输计费 (用户决策): 每搬运 1 件从**来源位置所在电力网络**扣
+ * [energyPerItem] B; 电力网络不可用 (缺中枢/断电/未接网) 则停摆。
+ */
+object CargoTransfer {
+
+    /**
+     * 把至多 [amount] 件物品从 [from] 搬到 [to]。
+     *
+     * 结算顺序: **先按可用电力确定本次到底买得起几件, 再取物、再落位**。
+     *
+     * 早前是"先全量 extract 再按预算缩小 payable", 结果是电网池被抽到 0、
+     * 而 payable 变成 0 (或远小于 gAmount) 时物品虽然退回、电却已经付掉了 ——
+     * 每次 tick 白烧一份电、一件物品都搬不动, 电网池永远缓不过来。
+     * 现在把 `amount` 裁到预算买得起的整件数, 买不起就一件都不取、一分电都不付。
+     *
+     * @param key 模板匹配 (null = 任意物品)
+     * @param sourceKey 来源节点位置 (用于电力计费寻网)
+     * @return 实际搬运数量
+     */
+    fun move(
+        from: CargoStorage,
+        to: CargoStorage,
+        key: String?,
+        amount: Int,
+        energyPerItem: Long,
+        sourceKey: CargoNodeKey,
+    ): Int {
+        if (amount <= 0) return 0
+        if (!from.isOnline() || !to.isOnline()) return 0
+        // 预算前置: 只买得起 n 件就最多取 n 件。
+        var wish = amount
+        if (energyPerItem > 0) {
+            val affordable = (availableEnergy(sourceKey) / energyPerItem).toInt()
+            if (affordable <= 0) return 0
+            wish = minOf(amount, affordable)
+        }
+        // 带自定义 meta 的物品不参与按 key 重建的搬运 (避免丢附魔/改名/损伤)
+        val grabbed = from.extract(key, wish) ?: return 0
+        val (gKey, gAmount) = grabbed
+        var payable = gAmount
+        if (energyPerItem > 0) {
+            // 理论上 wish 已经保证够付; 仍然按实际取到的量重算一次, 防止
+            // extract 返回少于 wish 或被并发抽走 (此时只付实际件数的电)。
+            val budget = drawEnergy(sourceKey, gAmount * energyPerItem)
+            payable = (budget / energyPerItem).toInt().coerceAtMost(gAmount)
+            if (payable <= 0) {
+                refund(from, gKey, gAmount, "insufficient power")
+                return 0
+            }
+        }
+        val accepted = to.insert(gKey, payable)
+        // 退回总差额 (未付电费的 gAmount - payable + 目标拒收的 payable - accepted),
+        // 否则电费只够付部分时, 未付部分已在 extract 时扣掉却既没送达也没退回 -> 物品凭空消失。
+        val shortfall = gAmount - accepted
+        if (shortfall > 0) refund(from, gKey, shortfall, "destination rejected or unpaid")
+        io.github.zzzyyylllty.chotenfun.debug.DebugCore.transportItems.addAndGet(accepted.toLong())
+        if (io.github.zzzyyylllty.chotenfun.debug.DebugCore.tracing) {
+            io.github.zzzyyylllty.chotenfun.debug.DebugCore.trace(
+                "move $gKey x$accepted: ${from.id} -> ${to.id}" +
+                    (if (shortfall > 0) " (退回 $shortfall)" else "")
+            )
+        }
+        return accepted
+    }
+
+    /**
+     * 只读: 来源节点所在电力网络池当前存量 (不扣电)。
+     *
+     * 用于在 [move] 里预算本次能搬多少件。返回 0 表示电网不可用/断网/缺中枢。
+     */
+    fun availableEnergy(sourceKey: CargoNodeKey): Long {
+        val manager = PowerNodeBridge.manager ?: return 0L
+        val cargoNet = CargoNetworkManager.network(sourceKey) ?: return 0L
+        if (!cargoNet.isUsable) return 0L
+        val hub = cargoNet.nodes().firstOrNull { it.type == CargoNodeType.HUB } ?: return 0L
+        val powerNet = manager.network(PowerNodeKey(hub.key.worldId, hub.key.x, hub.key.y, hub.key.z)) ?: return 0L
+        if (!powerNet.isUsable) return 0L
+        return ChoTenFun.powerGridEnergy.stored(powerNet.identity)
+    }
+
+    /**
+     * 退回物品到来源端点。
+     *
+     * 退回可能因来源已满而失败 —— 此时**绝不能静默丢弃**, 否则物品凭空消失。
+     * 这里尽力退还, 并对无法退还的部分打到警告日志, 便于管理员追查。
+     */
+    private fun refund(from: CargoStorage, key: String, amount: Int, reason: String) {
+        if (amount <= 0) return
+        val back = runCatching { from.refundInsert(key, amount) }.getOrDefault(0)
+        val lost = amount - back
+        if (lost > 0) {
+            warning("[ChoTenFuns] Cargo refund failed ($reason): $lost x $key could not be returned to ${from.id}")
+        }
+    }
+
+    /**
+     * 从来源节点所在物流网络的**中枢**接入的电力网络池计费。
+     * 中枢 = 电力 consumer; 物流网无效 (缺中枢/冻结) 或中枢未接电网 -> 0 (停摆)。
+     */
+    fun drawEnergy(sourceKey: CargoNodeKey, amount: Long): Long {
+        if (amount <= 0L) return 0L
+        val manager = PowerNodeBridge.manager ?: return 0L
+        val cargoNet = CargoNetworkManager.network(sourceKey) ?: return 0L
+        if (!cargoNet.isUsable) return 0L
+        val hub = cargoNet.nodes().firstOrNull { it.type == CargoNodeType.HUB } ?: return 0L
+        val powerNet = manager.network(PowerNodeKey(hub.key.worldId, hub.key.x, hub.key.y, hub.key.z)) ?: return 0L
+        if (!powerNet.isUsable) return 0L
+        return ChoTenFun.powerGridEnergy.draw(powerNet.identity, amount)
+    }
+
+    /** key -> ItemStack 构建桥 (复用机器解析, chotenfuns: 物品一致)。 */
+    fun buildItem(key: String, amount: Int): org.bukkit.inventory.ItemStack? =
+        MachineItemKeys.build(key, amount)
+
+    /** ItemStack -> key (chotenfuns: 优先, 原版回退 material:)。 */
+    fun itemKeyOf(stack: org.bukkit.inventory.ItemStack): String? =
+        MachineItemKeys.keyOf(stack)
+
+    /**
+     * 该物品能否按 key 无损重建。
+     *
+     * 物流搬运按 key 重建 ItemStack, 会丢失附魔/改名/损伤/容器内容等 meta。
+     * 因此只放行"与原版模板完全一致"的物品; 带自定义 meta 的物品一律不参与
+     * 传输 (宁可不动, 也不把玩家资产静默降级成裸物品)。
+     */
+    fun isPlainStack(stack: org.bukkit.inventory.ItemStack): Boolean {
+        if (stack.type.isAir) return false
+        val key = itemKeyOf(stack) ?: return false
+        val template = buildItem(key, 1) ?: return false
+        // 模板本身是 ChoTenFuns 物品时, 其 meta 由定义决定, 属"无损"
+        return stack.isSimilar(template)
+    }
+
+    /**
+     * 该 key 能否被 [buildItem] 无损重建。
+     *
+     * [isPlainStack] 需要一件**实际物品**, 而"按 key 投递"的上游 (机器自动输出、
+     * 终端分发) 手上只有 key。这里只判定 key 侧: 能否构建出模板。构建不出来的 key
+     * 一旦进入按 key 重建的通道就会变成裸物品或直接吞掉, 因此必须在入口拦下。
+     */
+    fun isRebuildable(key: String): Boolean = buildItem(key, 1) != null
+}

@@ -1,0 +1,91 @@
+# ===================================================================== //
+#  物流终端 (ACCESS 节点右键打开的存取界面)
+# ===================================================================== //
+#  菜单 id: cargo_terminal
+#
+#  槽位角色:
+#    cargo-item   物品格 (第 n 格显示本页第 n 种物品)
+#    cargo-info   信息按钮
+#    prev-page / next-page  翻页
+#    close        关闭
+#    border       边框
+#
+#  页大小 = cargo-item 的格子数。想一页显示 45 种就铺 45 格。
+#
+#  占位符: %count% 物品种类  %total% 物品总量  %page% %max%
+
+id: cargo_terminal
+type: chest
+rows: 6
+title: "<#6d6d76>物流终端 <#6fb3b0>%count%<#6d6d76>种 <#4f4f56>(%page%/%max%)"
+
+items:
+
+  border:
+    material: material:gray_stained_glass_pane
+    name: " "
+
+  # 物品格: lore 会追加在真实物品描述之后
+  #   %amount% 存量, %key% 物品 key
+  item:
+    lore:
+      - ""
+      - "<#9a9aa2>存量: <#e4e4e8>%amount%"
+      - "<#4f4f56>%key%"
+      - "<#d6c68a>左键取一组 <#6d6d76>/ <#d6c68a>右键取一件"
+
+  # 网络里已不存在/无法解析的物品
+  unknown:
+    material: material:barrier
+    name: "<#c4797a>未知物品"
+    lore: ["<#6d6d76>%key%"]
+
+  info:
+    material: material:chest
+    name: "<#6fb3b0>物流终端"
+    lore:
+      - "<#9a9aa2>物品种类: <#e4e4e8>%count%"
+      - "<#9a9aa2>物品总量: <#e4e4e8>%total%"
+      - ""
+      - "<#d6c68a>左键 <#9a9aa2>取一组"
+      - "<#d6c68a>右键 <#9a9aa2>取一件"
+      - "<#d6c68a>Shift+点击背包物品 <#9a9aa2>存入网络"
+
+  prev-page-on:
+    material: material:arrow
+    name: "<#6fb3b0>上一页"
+  prev-page-off:
+    material: material:gray_dye
+    name: "<#6d6d76>上一页"
+
+  next-page-on:
+    material: material:arrow
+    name: "<#6fb3b0>下一页"
+  next-page-off:
+    material: material:gray_dye
+    name: "<#6d6d76>下一页"
+
+  close:
+    material: material:barrier
+    name: "<#c4797a>关闭"
+
+# 4 行物品区 (36 格) + 底栏
+layout:
+  - "IIIIIIIII"
+  - "IIIIIIIII"
+  - "IIIIIIIII"
+  - "IIIIIIIII"
+  - "#########"
+  - "##P#N#S##"
+
+chars:
+  "#": border
+  I: cargo-item
+  P: prev-page
+  N: cargo-info
+  S: next-page
+
+slots:
+  49:
+    role: close
+    item: close

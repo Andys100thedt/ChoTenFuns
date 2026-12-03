@@ -1,0 +1,172 @@
+debug: false
+
+# 开发模式。
+#   true  在控制台输出更详细的诊断信息, 并让 /ctfdebug 相关命令显示额外细节。
+#         也会打印被吞掉的异常堆栈 (默认只记一行摘要)。
+#   false 正常模式。
+# 运行时可用 `/ctfdebug config devmode` 临时切换 (不落盘), 或在游戏里改后 reload。
+dev-mode: false
+
+# 外部物品源 (ItemBridge)
+#
+# 除本插件物品 (`chotenfuns:xxx`) 与原版材质 (`material:XXX`) 外, 可把任意受
+# ItemBridge 支持的第三方物品库当作生成源, 用 `<provider>:<id>` 引用, 例如:
+#   itemsadder:ruby_sword     oraxen:my_pickaxe     mmoitems:SWORD/RUBY
+#   neigeitems:some_item      craftengine:my_block  mythicmobs:MyItem
+# 可用于: 机器配方输入/输出/催化剂、槽位 filter、物流 key、图鉴配方。
+external-items:
+  # 总开关。false = 完全不挂钩任何物品库 (零开销), 外部源 key 一律解析失败。
+  enabled: true
+  # 裸 ID (无前缀) 回退查找时的物品源顺序; 只影响不带前缀的写法。
+  # 未列出的已挂钩源按挂钩顺序补在其后。chotenfuns / material 始终优先, 无需列出。
+  priority:
+    - craftengine
+    - itemsadder
+    - oraxen
+    - neigeitems
+    - mmoitems
+
+# 物品判定 (如何认定一件物品是不是 ChoTenFuns 物品)
+item-predicate:
+  # 依次读取这些 NBT 键, 第一个非空值即物品 ID (顺序 = 优先级)。
+  # 键带 "." 表示嵌套路径 (TabooLib getDeep 语义), 不带 "." 则是顶层扁平键。
+  #
+  # 默认顺序的含义:
+  #   sertraline_id  外部物品库 (Sertraline 等) 写入的扁平键 —— 它们生成的物品,
+  #                  ChoTenFuns 可以直接认出来并用于配方/物流。
+  #   chotenfuns.id  本插件自己的复合标签 chotenfuns: { id: "..." }
+  id:
+    - sertraline_id
+    - chotenfuns.id
+  # 本插件生成物品时是否额外写入 chotenfuns.id。
+  #   true  (默认) 写入, 保留完整的自我标识, 与旧版本行为一致。
+  #   false        不写; 适合物品完全交由外部物品库标识的部署, 避免两套 ID 并存。
+  # 注意: 无论此项如何设置, 读取始终包含上面的 id 列表, 老存档物品不会失去识别。
+  write-builtin-id: true
+
+# Sertraline 物品源 (可选软依赖)
+#
+# Sertraline 3.13.0.0+ 每轮文件加载结束 (含 /sertraline reload) 都会派发
+# SertralineAllFileLoadPostEvent; 本插件监听该事件并调用 Sertraline.api().getAllItems(),
+# 把 Sertraline 的全部物品自动注册为一个物品源, 无需手写清单。
+#
+# 注册后可这样引用:
+#   sertraline:my_item        显式前缀
+#   my_item                   裸 ID (chotenfuns 物品优先, 找不到再回退 Sertraline)
+# 可用于: 机器配方输入/输出/催化剂、槽位 filter、物流 key、图鉴配方。
+#
+# 构建 (key -> ItemStack) 由 ItemBridge 的 Sertraline provider 负责, 需要服务端装有
+# Sertraline 插件; 未安装时本插件所有其他功能不受影响。
+sertraline:
+  # 总开关。false = 不监听 Sertraline 事件, 不注册任何 Sertraline 物品。
+  enabled: true
+  # 是否把 `__` 开头的私人物品也纳入物品源。
+  #   false (默认) 跳过。私人物品只在特定玩家上下文成立, 不适合作为公共生成源。
+  #   true         全部收录。
+  include-private: false
+
+power:
+  enabled: true
+  recompute-period: 20
+  # Fallback for CE block definitions that omit `power_distance`.
+  default-power-distance: 8
+  # 每个活跃电网由中枢提供的基础储能容量 (B); 电容节点在其之上叠加。
+  hub-base-capacity: 100000
+
+# 物流系统 (拓扑重算独立于电力开关)
+cargo:
+  # 物流拓扑重算心跳周期 (MC tick; 脏标记驱动, 无变化时空转)
+  recompute-period: 20
+
+# 电力机器
+machine:
+  # ChoTen tick: 机器运算周期 (单位: MC 游戏刻)。每 N 个游戏刻机器推进一轮,
+  # 配方时长/待机超时等均按此周期计。默认 10 (即每半秒运算一次)。
+  ctick-interval: 10
+  # 每个 ChoTen tick 每个世界最多处理的机器数量 (预算; 其余留到下一轮轮询)
+  tick-budget: 256
+  # 输入变化时异步预热配方匹配 (异步计算, 同步应用)
+  async-recipe-match: true
+  # 说明: 机器界面 (标题/图标/进度条/按钮/状态文案) 已迁出 config.yml,
+  #       见 plugins/ChoTenFuns/menus/machine/default.yml
+
+database:
+  enable: false  # true: SQL; false: SQLite
+  filename: data # data.db for SQLite Database File.
+  host: localhost
+  port: 3306
+  user: username
+  password: password
+  database: chotenfun
+  table: chotenfun_data
+
+# 物品图鉴/机器/物流界面已迁出 config.yml
+#
+# 全部界面现在都在 plugins/ChoTenFuns/menus/ 下 (支持任意层级文件夹):
+#   menus/guide/main.yml        图鉴主菜单 (分类列表)
+#   menus/guide/category.yml    分类内物品列表
+#   menus/guide/item.yml        物品详情 / 配方
+#   menus/machine/default.yml   机器界面 (所有机器共用)
+#   menus/cargo/terminal.yml    物流终端
+#   menus/_readme.yml           完整语法说明 (角色/动作/item-model/布局)
+#
+# 每台机器还可通过 machines/*.yml 的 `ui.menu: <id>` 指定专属皮肤;
+# 修改后执行 /ctf reload 即时生效, 详情见 menus/_readme.yml。
+
+
+# ---------------------------------------------------------------------------
+# 游戏内调试命令速查 (本节纯注释, 不参与解析)
+#
+# 全部命令挂在 /ctfdebug (别名 /ctfd, /ctfdbg), 权限 chotenfuns.admin (默认 OP)。
+# 凡是带位置的子命令都支持三种写法:
+#   1. 无参数        —— 对准星指向的方块 (距离 ≤ 8)
+#   2. <x> <y> <z>   —— 支持 ~ 与 ~5 相对坐标
+#   3. <世界名> <x> <y> <z>  —— 控制台唯一可用形态
+#
+# 体检 / 总览
+#   /ctfdebug diag                 一键体检: 行为注册、电力/物流拓扑、调度器、悬空引用
+#   /ctfdebug report               完整快照 + 计数器 + 追踪尾巴
+#   /ctfdebug counters [reset]     机器步进/配方匹配/事件/搬运/被吞异常
+#   /ctfdebug perf                 节拍耗时、TPS、内存、各世界节拍与积压
+#   /ctfdebug reload               深度重载 (内容 + 调度 + 拓扑 + 物流)
+#   /ctfdebug status               准星方块在机器/电力/物流三处的全部身份
+#
+# 转储 (/ctfdebug dump <对象>, 自动分页)
+#   summary content machines types power cargo items recipes sources config
+#   scheduler worlds
+#
+# 节拍
+#   /ctfdebug tick                 立即跑一轮 ChoTen tick
+#   /ctfdebug tick <n>             连续跑 n 轮 (上限 2000)
+#   /ctfdebug tick pause|resume|toggle
+#   /ctfdebug tick interval <MC刻> 临时改 ctick 周期 (机器 + 物流)
+#   /ctfdebug tick budget <n>      临时改每世界处理预算
+#   /ctfdebug tick auto on|off     开关异步配方预热 (关掉便于逐步排查)
+#   /ctfdebug tick queue|info      队列与各世界节拍详情
+#   /ctfdebug tick clear           清空所有世界的待处理队列
+#
+# 追踪 / 标记
+#   /ctfdebug trace on|off|clear   运行时追踪 (环形缓冲 256 条)
+#   /ctfdebug trace show [行数]    查看最近追踪
+#   /ctfdebug mark                 切换持久化调试标记 (存档保存 + 每 tick 粒子)
+#   /ctfdebug mark on|off|list|clear|tp <序号>
+#
+# 机器 / 电力 / 物流
+#   /ctfdebug machine state        状态/能量/任务/燃烧/发电
+#   /ctfdebug machine recipes      可匹配配方 + 当前匹配 + 输出空间预检
+#   /ctfdebug machine slots        槽位表 + 过滤 + 实际内容
+#   /ctfdebug machine test         即时跑一步处理器并解读状态含义
+#   /ctfdebug machine step <n>     强制推进 n 轮 (只影响这台)
+#   /ctfdebug machine energy <值> / pause / resume / wake / grid / tp
+#   /ctfdebug machine redstone <ignore|on|off> / status <状态>
+#   /ctfdebug power net|nodes|at|pool <identity>|recompute|charge|drain
+#   /ctfdebug cargo net|at|storage|recompute|channel|target|settarget|crafter|particles
+#
+# 物品 / 界面 / 配置 / 位移
+#   /ctfdebug item nbt | id | parse <key> | build <key> | tags <key> | give <key> | list
+#   /ctfdebug ui guide | machine | item <key>
+#   /ctfdebug config get|set <路径> [值] / devmode
+#   /ctfdebug tp <x y z> | tp <世界> <x y z>
+#   /ctfdebug give <玩家> <key> [数量]
+#   /ctfdebug tphere <x y z>
+# ---------------------------------------------------------------------------

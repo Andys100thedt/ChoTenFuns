@@ -1,0 +1,209 @@
+# ===================================================================== //
+#  机器界面 (所有机器共用的默认皮肤)
+# ===================================================================== //
+#  菜单 id: machine
+#
+#  每台机器可以在 machines/*.yml 里用 `ui.menu: <id>` 指定自己的菜单,
+#  没指定就用本文件 (id: machine)。
+#
+#  ## 槽位角色
+#    machine-slot         机器容器槽 (可放入/取出; 具体是输入还是输出由机器
+#                         自己的布局决定, 这里只决定"哪一格显示在菜单的哪里")
+#    machine-progress     进度图标
+#    machine-energy       能量图标
+#    machine-status       状态图标
+#    machine-info         信息面板
+#    machine-pause        暂停/继续
+#    machine-redstone     红石模式循环
+#    machine-auto-output  自动输出开关
+#
+#  ## 重要
+#  机器容器槽的位置**仍然由机器自己的 `ui.layout` 决定** (那才对应真实库存)。
+#  本菜单只负责:
+#    1) 动态图标 (进度/能量/状态/信息/按钮) 放在哪一格;
+#    2) 所有图标的外观 (material / item-model / name / lore);
+#    3) 装饰边框。
+#  没有声明的格子会按机器布局自动铺装饰, 因此删掉 layout 也不会坏。
+#
+#  ## 占位符 (name/lore/title 里都能用)
+#    %machine% %machine-id% %machine-type% %machine-type-name%
+#    %status% %status-name% %state-icon%
+#    %progress% %progress-bar% %time% %time-ticks% %recipe% %recipe-name%
+#    %energy% %max-energy% %energy-bar% %grid% %grid-max% %grid-bar%
+#    %idle% %idle-drain% %idle-timeout% %max-draw%
+#    %off% %paused% %redstone% %auto-output%
+#    %generation% %max-generation% %generated% %burn% %burn-remaining% %burn-bar%
+#    %production% %production-bar% %production-per-tick% %energy-role%
+
+id: machine
+type: chest
+# 行数跟随机器自己的 ui.rows (6 行是多数机器的默认值)
+rows: 6
+title: "<#6d6d76>%machine-type-name% <#6fb3b0>%machine% <#4f4f56>(%status-name%)"
+
+# 进度条/能量条字符数
+bar-length: 20
+
+items:
+
+  # ---- 装饰 -------------------------------------------------------- //
+  border:
+    material: material:black_stained_glass_pane
+    name: " "
+
+  # ---- 进度 -------------------------------------------------------- //
+  # `progress-running` / `progress-off` / `progress-idle` 按状态自动切换,
+  # 只写 `progress` 则三态共用一套外观 (只换材质时最省事)。
+  progress-running:
+    material: material:lime_stained_glass_pane
+    name: "<#7fa87a>进度 <#e4e4e8>%progress%%"
+    lore:
+      - "<#9a9aa2>%progress-bar%"
+      - "<#9a9aa2>剩余 <#6fb3b0>%time%<#9a9aa2> 秒"
+      - "<#9a9aa2>配方 <#d6c68a>%recipe%"
+      - ""
+      - "<#6d6d76>产出速率: <#7fa87a>%production%/t"
+  progress-off:
+    material: material:gray_dye
+    name: "<#6d6d76>已停机"
+    lore: ["<#4f4f56>红石信号 / 手动暂停中"]
+  progress-idle:
+    material: material:clock
+    name: "<#9a9aa2>等待中 <#e4e4e8>%progress%%"
+    lore:
+      - "<#9a9aa2>%status-name%"
+      - "<#6d6d76>放入原料后自动开始"
+
+  # ---- 能量 -------------------------------------------------------- //
+  energy:
+    material: material:lightning_rod
+    name: "<#d6c68a>能量 <#e4e4e8>%energy%<#6d6d76> / %max-energy%"
+    lore:
+      - "<#9a9aa2>%energy-bar%"
+      - "<#9a9aa2>电网 <#6fb3b0>%grid%<#6d6d76>/<#6fb3b0>%grid-max%"
+      - "<#9a9aa2>%grid-bar%"
+      - "<#6d6d76>待机消耗: <#9a9aa2>%idle-drain%B/t"
+      - "<#6d6d76>用途: <#9a9aa2>%energy-role%"
+
+  # ---- 状态 -------------------------------------------------------- //
+  # `status-<状态 key>` 可以给每种状态单独配色:
+  #   idle / running / no-power / no-input / output-full / blocked / error
+  status:
+    material: material:paper
+    name: "<#e4e4e8>状态: %state-icon% %status-name%"
+    lore:
+      - "<#6d6d76>红石: <#9a9aa2>%redstone%"
+      - "<#6d6d76>空闲: <#9a9aa2>%idle% t"
+  status-running:
+    material: material:green_stained_glass_pane
+    name: "<#7fa87a>%state-icon% 运行中"
+    lore:
+      - "<#9a9aa2>%progress-bar%"
+      - "<#6d6d76>剩余 <#9a9aa2>%time%s"
+  status-no-power:
+    material: material:red_stained_glass_pane
+    name: "<#c4797a>%state-icon% 缺能量"
+    lore:
+      - "<#9a9aa2>%energy% <#6d6d76>/ %max-energy%"
+      - "<#6d6d76>请检查发电与电网连接"
+  status-output-full:
+    material: material:blue_stained_glass_pane
+    name: "<#6fb3b0>%state-icon% 输出已满"
+    lore: ["<#6d6d76>取出产物后自动继续"]
+  status-blocked:
+    material: material:brown_stained_glass_pane
+    name: "<#c2a06a>%state-icon% 堵塞"
+
+  # ---- 信息面板 ---------------------------------------------------- //
+  info:
+    material: material:book
+    name: "<#6fb3b0>%machine%"
+    lore:
+      - "<#9a9aa2>类型: <#e4e4e8>%machine-type-name% <#4f4f56>(%machine-id%)"
+      - "<#9a9aa2>状态: <#e4e4e8>%status-name%"
+      - ""
+      - "<#9a9aa2>能量: <#d6c68a>%energy%<#6d6d76> / %max-energy%"
+      - "<#9a9aa2>电网: <#6fb3b0>%grid%<#6d6d76> / <#6fb3b0>%grid-max%"
+      - "<#9a9aa2>待机: <#e4e4e8>%idle-drain%B/t <#6d6d76>超时 %idle-timeout%t"
+      - "<#6d6d76>最大抽取: <#9a9aa2>%max-draw%B/t"
+
+  # ---- 按钮 -------------------------------------------------------- //
+  pause-running:
+    material: material:lever
+    name: "<#7fa87a>运行中 <#6d6d76>(点击暂停)"
+    lore: ["<#9a9aa2>暂停后机器停止加工与待机消耗"]
+  pause-paused:
+    material: material:redstone_torch
+    name: "<#c4797a>已暂停 <#6d6d76>(点击继续)"
+    lore: ["<#9a9aa2>点击恢复运行"]
+
+  redstone:
+    material: material:repeater
+    name: "<#c2a06a>红石模式: <#e4e4e8>%redstone%"
+    lore: ["<#9a9aa2>点击切换 <#6d6d76>忽略 / 有信号 / 无信号"]
+
+  auto-output-on:
+    material: material:hopper
+    name: "<#7fa87a>自动输出: <#e4e4e8>开"
+    lore: ["<#9a9aa2>点击关闭"]
+  auto-output-off:
+    material: material:hopper
+    name: "<#6d6d76>自动输出: <#e4e4e8>关"
+    lore: ["<#6d6d76>物流网络接入后生效", "<#9a9aa2>点击开启"]
+
+# 布局: 这里只声明"动态图标"的位置, 其余格子由机器自己的布局 + 装饰填充。
+# 若你想完全自定义外壳, 可以在这里铺满 54 格 (机器容器槽仍然优先)。
+layout:
+  - "#########"
+  - "#########"
+  - "#########"
+  - "#########"
+  - "#########"
+  - "#########"
+
+chars:
+  "#": border
+
+slots:
+  # 顶部: 机器信息
+  4:
+    role: machine-info
+  # 左侧: 进度
+  20:
+    role: machine-progress
+  # 右侧: 能量 / 状态
+  22:
+    role: machine-energy
+  24:
+    role: machine-status
+  # 底部按钮
+  45:
+    role: machine-pause
+  48:
+    role: machine-redstone
+  50:
+    role: machine-auto-output
+
+# 状态名可在 status.<状态>.status-name 覆盖 (状态 key 见上)
+status:
+  idle:
+    status-name: "空闲"
+    state-icon: "○"
+  running:
+    status-name: "运行中"
+    state-icon: "▶"
+  no-power:
+    status-name: "缺能量"
+    state-icon: "⚡"
+  no-input:
+    status-name: "缺输入"
+    state-icon: "✿"
+  output-full:
+    status-name: "输出满"
+    state-icon: "■"
+  blocked:
+    status-name: "堵塞"
+    state-icon: "⛔"
+  error:
+    status-name: "错误"
+    state-icon: "✖"

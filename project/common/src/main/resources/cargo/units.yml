@@ -1,0 +1,29 @@
+# ChoTenFuns 物流节点定义 — 储存单元 (cargo-type: unit)
+#
+# 根节点 = 一个节点 id; 字段参考 core.yml 文件头。
+# variant: plain(仅交互)/limited(仅交互+限量)/layered(分层, tick)/stacked(堆叠, tick)
+# 可用组合如 layered+limited; 分层/堆叠变体才有节拍逻辑。
+
+# 基础储存单元: 仅交互, 不 tick
+cargo_unit:
+  cargo-type: unit
+  link-distance: 8
+  variant: plain
+
+# 限量储存单元: 仅交互 + 限量, 不 tick
+cargo_unit_limited:
+  cargo-type: unit
+  link-distance: 8
+  variant: limited
+
+# 分层储存单元: 分层逐层输出, 需要 ticker
+cargo_unit_layered:
+  cargo-type: unit
+  link-distance: 8
+  variant: layered
+
+# 堆叠储存单元: 整组输出, 需要 ticker
+cargo_unit_stacked:
+  cargo-type: unit
+  link-distance: 8
+  variant: stacked

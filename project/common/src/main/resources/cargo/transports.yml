@@ -1,0 +1,61 @@
+# ChoTenFuns 物流节点定义 — 传输用 (transport 类别, 均需要 ticker)
+#
+# 根节点 = 一个节点 id; 字段参考 core.yml 文件头。
+# params 常用键:
+#   rate            每 ChoTen tick 传输件数 (默认 64)
+#   range           有效范围 (单格 1 / 对点 8)
+#   facing          朝向 north/south/east/west/up/down (链式/无线发送器用)
+#   filter          模板物品 key (null = 放行全部)
+#   energy-per-item 每件耗能
+
+# 单格传输器: 朝向 1 格内的容器, 速率硬编码 64
+cargo_point_single:
+  cargo-type: point_single
+  params:
+    range: 1
+    rate: 64
+
+# 对点传输器: 与朝向 8 格内目标容器直连 (不经物流网络)
+cargo_point:
+  cargo-type: point
+  params:
+    rate: 64
+    range: 8
+    energy-per-item: 1
+
+# 网状传输器: 端点必须同物流网络
+cargo_mesh:
+  cargo-type: mesh
+  params:
+    rate: 576
+    energy-per-item: 1
+
+# 链式传输器: 沿朝向连续容器链
+cargo_chain:
+  cargo-type: chain
+  params:
+    rate: 64
+    facing: north
+    energy-per-item: 1
+
+# 坐标传输器: 目标坐标记名
+cargo_coordinate:
+  cargo-type: coordinate
+  params:
+    rate: 64
+    energy-per-item: 2
+
+# 无线传输器·发送端
+cargo_wireless_tx:
+  cargo-type: wireless_tx
+  params:
+    rate: 64
+    facing: north
+    energy-per-item: 2
+
+# 无线传输器·接收端
+cargo_wireless_rx:
+  cargo-type: wireless_rx
+  params:
+    rate: 64
+    energy-per-item: 1

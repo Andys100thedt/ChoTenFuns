@@ -1,0 +1,88 @@
+package io.github.zzzyyylllty.chotenfun.power
+
+import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitAsync
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Bridges the synchronous CE callbacks and asynchronous pure graph calculation. */
+class PowerTopologyService(
+    val manager: PowerNetworkManager = PowerNetworkManager(),
+    private val periodTicks: Long = 20L,
+    /** 电网能量池; 拓扑应用成功后按最新网络推进充放能。为 null 时不结算能量。 */
+    private val gridEnergy: PowerGridEnergyManager? = null
+) {
+    private val calculationRunning = AtomicBoolean(false)
+    @Volatile
+    private var running = false
+    private var task: taboolib.common.platform.service.PlatformExecutor.PlatformTask? = null
+
+    fun start() {
+        if (running) return
+        running = true
+        PowerNodeBridge.manager = manager
+        manager.markAllDirty()
+        task = submit(period = periodTicks.coerceAtLeast(1L)) {
+            scheduleRecompute()
+        }
+    }
+
+    fun stop() {
+        running = false
+        task?.cancel()
+        task = null
+        if (PowerNodeBridge.manager === manager) {
+            PowerNodeBridge.manager = null
+        }
+        gridEnergy?.clear()
+        manager.clear()
+    }
+
+    fun scheduleRecompute() {
+        if (!running || !manager.hasDirtyNodes()) {
+            // 没有拓扑变化也要推进能量池 (发电机持续发电)。
+            gridEnergy?.tick(manager.networks())
+        } else {
+            // The flag stays held until the main thread has applied (or restored) the
+            // result, so at most one calculation is ever in flight.
+            if (!calculationRunning.compareAndSet(false, true)) {
+                gridEnergy?.tick(manager.networks())
+                return
+            }
+            val snapshot = manager.snapshotIfDirty()
+            if (snapshot == null) {
+                calculationRunning.set(false)
+                gridEnergy?.tick(manager.networks())
+            } else {
+                submitAsync {
+                    try {
+                        val result = manager.calculate(snapshot)
+                        submit {
+                            try {
+                                if (running) {
+                                    if (!manager.apply(result)) manager.markAllDirty()
+                                } else {
+                                    manager.restoreDirty(snapshot)
+                                }
+                            } finally {
+                                calculationRunning.set(false)
+                            }
+                        }
+                    } catch (throwable: Throwable) {
+                        submit {
+                            try {
+                                manager.restoreDirty(snapshot)
+                            } finally {
+                                calculationRunning.set(false)
+                            }
+                        }
+                        throw throwable
+                    }
+                }
+            }
+        }
+        // 物流拓扑: 节点增删标脏后按同一节拍重算 (并查集, 纯内存, 主线程直算)。
+        if (io.github.zzzyyylllty.chotenfun.cargo.CargoScheduler.consumeDirty()) {
+            io.github.zzzyyylllty.chotenfun.cargo.CargoNetworkManager.recompute()
+        }
+    }
+}

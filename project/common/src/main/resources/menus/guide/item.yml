@@ -1,0 +1,90 @@
+# ===================================================================== //
+#  物品图鉴 - 物品详情 (配方展示)
+# ===================================================================== //
+#  菜单 id: guide_item
+#
+#  槽位角色:
+#    guide-item-display  当前物品大图
+#    recipe-type         配方类型图标 (材质/名字取 recipe_types 定义)
+#    recipe-slot         配方原料格 (按行优先顺序填, 通常 9 格)
+#    arrow               箭头
+#    recipe-result       产物格
+#    recipe-missing      无配方时的占位
+#    back / close
+#
+#  没有配方时, recipe-slot 与 recipe-result 全部显示占位图标。
+
+id: guide_item
+type: chest
+title: "<#6d6d76>配方 <#6fb3b0>%item% <#4f4f56>· %category%"
+
+items:
+
+  item-display:
+    lore:
+      - ""
+      - "<#9a9aa2>分类: <#e4e4e8>%category%"
+
+  recipe-type:
+    material: material:crafting_table
+    name: "<#e4e4e8>%recipe-type%"
+
+  arrow:
+    material: material:spectral_arrow
+    name: "<#6fb3b0>➜"
+
+  # 配方原料格: 真实原料物品会套用这里的 item-model / glint 等外观
+  recipe-slot:
+    material: material:gray_stained_glass_pane
+
+  recipe-result:
+    material: material:chest
+
+  recipe-missing:
+    material: material:barrier
+    name: "<#c4797a>暂无配方"
+    lore: ["<#9a9aa2>该物品没有定义合成配方"]
+
+  back:
+    material: material:oak_door
+    name: "<#d6c68a>返回"
+    lore: ["<#6d6d76>回到上一页"]
+
+  close:
+    material: material:barrier
+    name: "<#c4797a>关闭"
+
+# 布局 (6 行 x 9 列):
+#   第 1 行  配方 1 2 3 + 配方类型
+#   第 2 行  配方 4 5 6 + 箭头 + 产物
+#   第 3 行  配方 7 8 9
+layout:
+  - "#########"
+  - "#123###T#"   # 10,11,12 = 原料 1/2/3;   15 = 配方类型
+  - "#456#Z#R#"   # 19,20,21 = 原料 4/5/6;   23 = 箭头; 25 = 产物
+  - "#789#####"   # 28,29,30 = 原料 7/8/9
+  - "#########"
+  - "###K###L#"   # 45 = 返回; 49 = 关闭
+
+chars:
+  "#": border
+  T: recipe-type
+  Z: arrow
+  R: recipe-result
+  K: back
+  L: close
+
+# 原料格用数字槽位声明, 保证"行优先填 1..9"的顺序稳定
+slots:
+  4:
+    role: guide-item-display
+    item: item-display
+  10: { role: recipe-slot }
+  11: { role: recipe-slot }
+  12: { role: recipe-slot }
+  19: { role: recipe-slot }
+  20: { role: recipe-slot }
+  21: { role: recipe-slot }
+  28: { role: recipe-slot }
+  29: { role: recipe-slot }
+  30: { role: recipe-slot }
