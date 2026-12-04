@@ -89,12 +89,23 @@ object ChoTenFun : Plugin() {
     }
 
     /**
+     * ENABLE 唯一入口: 显式保证启动顺序。
+     *
+     * 过去 [initializeExternalItems] 与 [initializeContent] 各自 @Awake(ENABLE),
+     * 同一阶段内的先后由 TabooLib 决定, 无法保证外部物品源先于内容加载挂好。
+     */
+    @Awake(LifeCycle.ENABLE)
+    fun startup() {
+        initializeExternalItems()
+        initializeContent()
+    }
+
+    /**
      * 挂钩外部物品源 (ItemBridge)。
      *
      * 必须在内容加载 (initializeContent) 之前跑: 配方/槽位过滤解析时会用到 provider
      * 可用性 (裸 ID 回退查找)。ENABLE 阶段所有插件已加载, 满足 provider 检测前提。
      */
-    @Awake(LifeCycle.ENABLE)
     fun initializeExternalItems() {
         initializeItemPredicate()
         initializeSertralineSource()
@@ -163,7 +174,6 @@ object ChoTenFun : Plugin() {
      * 注册内置内容 (物品/分类/配方/机器/机器配方)。
      * 在 ENABLE 阶段与 reload 时调用。
      */
-    @Awake(LifeCycle.ENABLE)
     fun initializeContent() {
         // 电力服务先起 (不扫描), 末尾的 registerExistingNodes 一次性扫 power/machine/cargo;
         // 过去 initializePowerSystem 自己也 @Awake 扫一遍, 启动时全量扫描两次。
