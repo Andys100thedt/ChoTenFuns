@@ -69,15 +69,43 @@ object CargoRouting {
  */
 internal object ContainerSlots {
     /** 允许写入的槽位。 */
-    fun insertSlots(inv: org.bukkit.inventory.Inventory, key: String): IntRange? = when (inv) {
+    fun insertSlots(inv: org.bukkit.inventory.Inventory, key: String): List<Int>? = when (inv) {
         // 熔炉/烟熏炉/高炉: 只写原料槽 (0)
-        is org.bukkit.inventory.FurnaceInventory -> 0..0
-        // 酿造台: 药水槽 0..2 + 材料槽 3, 不写燃料槽 4
-        is org.bukkit.inventory.BrewerInventory -> 0..3
-        else -> {
-            // 潜影盒不能装潜影盒 (原版规则)
-            if (inv.holder is org.bukkit.block.ShulkerBox && key.contains("shulker_box")) null else 0 until inv.size
+        is org.bukkit.inventory.FurnaceInventory -> listOf(0)
+        // 酿造台: 药水/玻璃瓶只进药水槽 0..2, 烈焰粉进燃料槽 4, 其余进材料槽 3
+        // (早前 0..3 一视同仁, 任意物品会被塞进药水槽, 酿造台卡死)
+        is org.bukkit.inventory.BrewerInventory -> when (CargoTransfer.buildItem(key, 1)?.type) {
+            null -> null
+            org.bukkit.Material.POTION, org.bukkit.Material.SPLASH_POTION,
+            org.bukkit.Material.LINGERING_POTION, org.bukkit.Material.GLASS_BOTTLE -> listOf(0, 1, 2)
+            org.bukkit.Material.BLAZE_POWDER -> listOf(4, 3)
+            else -> listOf(3)
         }
+        else -> {
+            val holder = inv.holder
+            when {
+                // 潜影盒不能装潜影盒 (原版规则)
+                holder is org.bukkit.block.ShulkerBox && key.contains("shulker_box") -> null
+                // 合成器: 被禁用的槽位不可写入 (原版漏斗同规则)
+                holder is org.bukkit.block.Crafter ->
+                    (0 until inv.size).filter { !runCatching { holder.isSlotDisabled(it) }.getOrDefault(false) }
+                else -> (0 until inv.size).toList()
+            }
+        }
+    }
+
+    /**
+     * 两个库存是否为同一个容器。
+     *
+     * 每次 `block.state.inventory` 都返回新的包装对象 (大箱子更是每次新建合并库存),
+     * `===` 永远为假; 这里按 equals + 容器位置判同, 用于跳过"取出再塞回原处"的自环。
+     */
+    fun sameContainer(a: org.bukkit.inventory.Inventory?, b: org.bukkit.inventory.Inventory?): Boolean {
+        if (a == null || b == null) return false
+        if (a === b || a == b) return true
+        val la = runCatching { a.location }.getOrNull() ?: return false
+        val lb = runCatching { b.location }.getOrNull() ?: return false
+        return la.world == lb.world && la.blockX == lb.blockX && la.blockY == lb.blockY && la.blockZ == lb.blockZ
     }
 
     /** 允许抽取的槽位。 */
@@ -295,7 +323,7 @@ class MeshTransportBehavior(
             val neighborInv = neighbor.backingInventory()
             for (target in storages) {
                 // 注入器也包着这个容器时会"取出再塞回原处", 白白扣电
-                if (neighborInv != null && target.backingInventory() === neighborInv) continue
+                if (ContainerSlots.sameContainer(neighborInv, target.backingInventory())) continue
                 if (CargoTransfer.move(neighbor, target, null, rate, energyPerItem, key) > 0) {
                     worked = true
                     break
@@ -309,7 +337,7 @@ class MeshTransportBehavior(
             val neighbor = VanillaContainerStorage.at(CargoRouting.offset(key, CargoRouting.dirOf(face), 1)) ?: continue
             val neighborInv = neighbor.backingInventory()
             for (from in storages) {
-                if (neighborInv != null && from.backingInventory() === neighborInv) continue
+                if (ContainerSlots.sameContainer(neighborInv, from.backingInventory())) continue
                 if (CargoTransfer.move(from, neighbor, null, rate, energyPerItem, key) > 0) {
                     worked = true
                     break
@@ -408,6 +436,8 @@ class ChainTransportBehavior(
         // 尾 -> 头: 每段把物品推向下一段
         for (i in chain.size - 2 downTo 0) {
             if (budget <= 0) break
+            // 大箱子两半在链里相邻: 同一库存内搬运是空转, 跳过
+            if (ContainerSlots.sameContainer(chain[i].backingInventory(), chain[i + 1].backingInventory())) continue
             val moved = CargoTransfer.move(chain[i], chain[i + 1], null, budget, energyPerItem, key)
             budget -= moved
         }
@@ -417,7 +447,7 @@ class ChainTransportBehavior(
         // 放在链内推进之后: 否则刚上料的物品同一 tick 又被 chain[0] -> chain[1] 推走。
         if (budget > 0) {
             val behind = VanillaContainerStorage.at(CargoRouting.offset(key, dir, -1))
-            if (behind != null) {
+            if (behind != null && !ContainerSlots.sameContainer(behind.backingInventory(), chain[0].backingInventory())) {
                 CargoTransfer.move(behind, chain[0], null, budget, energyPerItem, key)
             }
         }
@@ -452,6 +482,8 @@ class CoordinateTransportBehavior(
         val target = targets[key] ?: return
         val source = VanillaContainerStorage.at(CargoRouting.offset(key, CargoRouting.dirOf(facing), -1)) ?: return
         val dest = VanillaContainerStorage.at(target) ?: return
+        // 目标就是来源容器 (或同一大箱子另一半): 自环只会白扣电
+        if (ContainerSlots.sameContainer(source.backingInventory(), dest.backingInventory())) return
         CargoTransfer.move(source, dest, null, rate, energyPerItem, key)
     }
 

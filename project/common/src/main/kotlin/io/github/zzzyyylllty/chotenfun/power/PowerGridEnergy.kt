@@ -59,6 +59,9 @@ class PowerGridEnergyManager {
                 pools.remove(identity)
                 if (pool.stored > 0L) frozen.add(Orphan(pool.stored, pool.members))
             }
+            // 冻结表上限: 超出时丢弃最早的孤儿 (纯运行时缓冲, 重启本就清空),
+            // 防止节点被永久拆除后孤儿永远无人认领、列表无限增长。
+            while (frozen.size > MAX_FROZEN_ORPHANS) frozen.removeAt(0)
 
             for (network in networks.sortedBy { it.identity }) {
                 val capacity = network.capacitorCapacity
@@ -82,6 +85,10 @@ class PowerGridEnergyManager {
             // 找不到后继 (整片区块卸载, 节点全部注销) 时冻结保留, 等同一批节点
             // 重新组网后再归还 —— 不会被"传送"进无关的电网 (别的玩家/世界)。
             if (frozen.isNotEmpty()) {
+                // 任意状态网络覆盖的节点: 用于判断孤儿是否"仍有人认领" (非活跃后继也算,
+                // 等它恢复活跃再归还), 完全无人认领的孤儿累计闲置时长, 超时丢弃。
+                val claimedNodes = HashSet<PowerNodeKey>()
+                for (network in networks) claimedNodes.addAll(network.nodes)
                 // 节点 -> 全部包含它的活跃网络 (一对多: 不能只记最后一个, 否则拆分
                 // 时只有一个后继能承接, 装不下的部分永远冻结 = 能量丢失)
                 val activeByNode = HashMap<PowerNodeKey, MutableList<PowerNetworkSnapshot>>()
@@ -103,7 +110,17 @@ class PowerGridEnergyManager {
                         target.stored += added
                         orphan.stored -= added
                     }
-                    if (orphan.stored <= 0L) iterator.remove()
+                    if (orphan.stored <= 0L) {
+                        iterator.remove()
+                        continue
+                    }
+                    if (orphan.members.any { it in claimedNodes }) {
+                        orphan.idleTicks = 0L
+                    } else {
+                        orphan.idleTicks += elapsed
+                        // 成员节点长期不再出现 (方块已拆除/世界删除): 放弃这份存量
+                        if (orphan.idleTicks >= MAX_ORPHAN_IDLE_TICKS) iterator.remove()
+                    }
                 }
             }
         }
@@ -170,7 +187,10 @@ class PowerGridEnergyManager {
     }
 
     /** 已脱离任何网络、等待原成员节点重新组网的冻结存量。 */
-    private class Orphan(var stored: Long, val members: Set<PowerNodeKey>)
+    private class Orphan(var stored: Long, val members: Set<PowerNodeKey>) {
+        /** 连续无任何网络认领其成员节点的累计 MC tick 数。 */
+        var idleTicks: Long = 0L
+    }
 
     private val frozen = ArrayList<Orphan>()
 
@@ -197,5 +217,11 @@ class PowerGridEnergyManager {
     companion object {
         /** 发电结算基准: generationPerTick 视为每 20 MC tick 的发电量 (与旧版默认周期一致)。 */
         const val REFERENCE_TICKS: Long = 20L
+
+        /** 冻结孤儿数量上限 (超出丢弃最早的)。 */
+        const val MAX_FROZEN_ORPHANS: Int = 1024
+
+        /** 孤儿无人认领的最长保留时间: 30 分钟 (MC tick)。 */
+        const val MAX_ORPHAN_IDLE_TICKS: Long = 20L * 60L * 30L
     }
 }

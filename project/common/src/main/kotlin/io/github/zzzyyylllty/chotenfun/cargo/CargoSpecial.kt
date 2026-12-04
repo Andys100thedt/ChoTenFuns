@@ -38,6 +38,8 @@ class WirelessTransmitterBehavior(
         val source = VanillaContainerStorage.at(CargoRouting.offset(key, CargoRouting.dirOf(facing), -1)) ?: return
         // 投递到接收器**相邻**的原版容器 (接收器自身是 CE 方块, 不是 InventoryHolder)
         val dest = WirelessChannels.receiverContainer(receiver) ?: return
+        // 接收器紧挨着发射器的来源容器时, 不做自环搬运 (白扣电)
+        if (ContainerSlots.sameContainer(source.backingInventory(), dest.backingInventory())) return
         val templates = templates[key].orEmpty()
         if (templates.isEmpty()) {
             CargoTransfer.move(source, dest, null, rate, energyPerItem, key)
